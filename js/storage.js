@@ -2,6 +2,7 @@ const DB_KEY = "supermart-erp-db-v1";
 let activeDBKey = DB_KEY;
 const DB_ARRAYS = ["products", "stockMoves", "invoices", "quotations", "creditNotes", "customers", "expenses"];
 const PRODUCT_LOCATIONS = ["Store", "Warehouse"];
+const TRANSFER_STATUSES = ["Cleared", "Pending Verification", "Failed / Returned"];
 const PURCHASE_STATUSES = ["Completed", "Cancelled"];
 const SUPPORTED_CURRENCIES = ["USD", "EUR", "GBP", "AED", "CAD", "AUD", "JPY", "CNY", "INR", "LBP", "SYP"];
 function validReceiptAttachment(value) {
@@ -360,6 +361,22 @@ function validateDB(value) {
           }
           receipt.attachment = r.attachment;
         }
+        for (const [field, method, limit] of [["cardholderName", "Card", 100], ["cardType", "Card", 6],
+          ["authReference", "Card", 100], ["cryptoAsset", "Crypto", 4], ["cryptoAmount", "Crypto", 40],
+          ["transactionHash", "Crypto", 200], ["drawerReference", "Cash", 100], ["transferRail", "Bank transfer", 20],
+          ["settlementDate", "Bank transfer", 10], ["transferStatus", "Bank transfer", 30]]) {
+          if (r[field] == null || r[field] === "") continue;
+          receipt[field] = text(r, field, false);
+          if (r.paymentMethod !== method || receipt[field].length > limit) throw new Error(`Invalid "${field}" in invoice payment.`);
+        }
+        if (receipt.transferStatus && !TRANSFER_STATUSES.includes(receipt.transferStatus)) {
+          throw new Error("Invalid invoice payment transfer status.");
+        }
+        for (const [field, method] of [["cashTendered", "Cash"], ["cryptoRate", "Crypto"]]) {
+          if (r[field] == null) continue;
+          receipt[field] = number(r, field);
+          if (r.paymentMethod !== method) throw new Error(`Invalid "${field}" in invoice payment.`);
+        }
         if ((r.paymentMethod === "Check" && (!receipt.bankName.trim() || !receipt.checkNumber?.trim())) ||
             (receipt.checkNumber && r.paymentMethod !== "Check")) {
           throw new Error("Invalid invoice payment check number or bank name.");
@@ -653,7 +670,7 @@ function validateDB(value) {
     throw new Error("Manual payment references a customer that does not match its account.");
   }
   const invoicePayments = new Map();
-  for (const receipt of normalized.receipts.filter((entry) => entry.kind === "invoicePayment")) {
+  for (const receipt of normalized.receipts.filter((entry) => entry.kind === "invoicePayment" && isClearedPayment(entry))) {
     const invoice = normalized.invoices.find((entry) => entry.id === receipt.invoiceId);
     if (!invoice || invoice.status === "Draft" || invoice.number !== receipt.invoiceNumber ||
         invoice.date !== receipt.invoiceDate || invoice.total !== receipt.invoiceTotal ||
@@ -796,9 +813,12 @@ function formatDate(value) {
   if (!value) return "";
   return new Date(`${value}T00:00:00`).toLocaleDateString("en-US");
 }
+function isClearedPayment(receipt) {
+  return !receipt.transferStatus || receipt.transferStatus === "Cleared";
+}
 function invoiceBalanceCents(invoice, db = DB) {
-  if (invoice.status === "Paid" && !db.receipts.some((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id)) return 0;
-  const payments = db.receipts.filter((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id)
+  if (invoice.status === "Paid" && !db.receipts.some((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id && isClearedPayment(receipt))) return 0;
+  const payments = db.receipts.filter((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id && isClearedPayment(receipt))
     .reduce((sum, receipt) => sum + Math.round(receipt.amount * 100), 0);
   const credits = db.creditNotes.filter((note) => note.invoiceId === invoice.id && note.status !== "Draft")
     .reduce((sum, note) => sum + Math.round(note.amount * 100), 0);
@@ -811,13 +831,13 @@ function getCustomerLedger(name) {
   const receipts = DB.receipts.filter(matches);
   const sales = receipts.filter((row) => row.kind === "sale");
   const returns = receipts.filter((row) => row.kind === "return");
-  const payments = receipts.filter((row) => row.kind !== "sale" && row.kind !== "return");
+  const payments = receipts.filter((row) => row.kind !== "sale" && row.kind !== "return" && isClearedPayment(row));
   const credits = DB.creditNotes.filter((note) => note.status !== "Draft" && matches(note));
   const sum = (rows, field = "amount") => rows.reduce((total, row) => total + row[field], 0);
   const refunded = returns.filter((row) => row.paymentMethod !== "Credit");
   const debit = sum(issued, "total") + sum(sales) + sum(refunded);
   const implicitlyPaid = issued.filter((invoice) => invoice.status === "Paid" &&
-    !DB.receipts.some((row) => row.kind === "invoicePayment" && row.invoiceId === invoice.id));
+    !DB.receipts.some((row) => row.kind === "invoicePayment" && row.invoiceId === invoice.id && isClearedPayment(row)));
   const paidBeforeRefunds = sum(payments) + sum(sales.filter((row) => row.paymentMethod !== "Credit")) + sum(implicitlyPaid, "total");
   const amountPaid = paidBeforeRefunds - sum(refunded);
   const credit = paidBeforeRefunds + sum(credits) + sum(returns);

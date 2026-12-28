@@ -17,7 +17,9 @@ const EOD_CATEGORIES = [
 // Linked payments are counted on their payment date, not as cash on the invoice date.
 function summarizeDay(db, date) {
   const sum = (rows) => rows.reduce((total, row) => total + row.amount, 0);
-  const hasInvoicePayments = (invoice) => (db.receipts || []).some((receipt) =>
+  // Pending or failed transfers are not money received.
+  const received = (db.receipts || []).filter(isClearedPayment);
+  const hasInvoicePayments = (invoice) => received.some((receipt) =>
     receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id);
   const invoiceRows = (status) => db.invoices.filter((i) => i.date === date &&
     (status === "Paid" ? i.status === "Paid" && !hasInvoicePayments(i) :
@@ -28,10 +30,10 @@ function summarizeDay(db, date) {
     "Sale": [...invoiceRows("Paid"), ...(db.receipts || []).filter((r) => r.kind === "sale" && r.paymentMethod === "Cash" && r.date === date)],
     "Sale (non-cash)": (db.receipts || []).filter((r) => r.kind === "sale" && ["Visa", "Crypto"].includes(r.paymentMethod) && r.date === date),
     "Sale Credit": [...invoiceRows("Sent"), ...(db.receipts || []).filter((r) => r.kind === "sale" && r.paymentMethod === "Credit" && r.date === date)],
-    "Invoice payment (cash)": (db.receipts || []).filter((r) => r.kind === "invoicePayment" && r.paymentMethod === "Cash" && r.date === date),
-    "Invoice payment (non-cash)": (db.receipts || []).filter((r) => r.kind === "invoicePayment" && r.paymentMethod !== "Cash" && r.date === date),
-    "Account payment (cash)": (db.receipts || []).filter((r) => r.kind === "manualPayment" && r.paymentMethod === "Cash" && r.date === date),
-    "Account payment (non-cash)": (db.receipts || []).filter((r) => r.kind === "manualPayment" && r.paymentMethod !== "Cash" && r.date === date),
+    "Invoice payment (cash)": received.filter((r) => r.kind === "invoicePayment" && r.paymentMethod === "Cash" && r.date === date),
+    "Invoice payment (non-cash)": received.filter((r) => r.kind === "invoicePayment" && r.paymentMethod !== "Cash" && r.date === date),
+    "Account payment (cash)": received.filter((r) => r.kind === "manualPayment" && r.paymentMethod === "Cash" && r.date === date),
+    "Account payment (non-cash)": received.filter((r) => r.kind === "manualPayment" && r.paymentMethod !== "Cash" && r.date === date),
     "Return Sale": [...txRows("Return Sale"), ...(db.receipts || []).filter((r) => r.kind === "return" && r.paymentMethod === "Cash" && r.date === date)],
     "Return Sale (non-cash)": (db.receipts || []).filter((r) => r.kind === "return" && ["Visa", "Crypto"].includes(r.paymentMethod) && r.date === date),
     "Return Sale Credit": [...db.creditNotes.filter((c) => c.status !== "Draft" && c.date === date), ...(db.receipts || []).filter((r) => r.kind === "return" && r.paymentMethod === "Credit" && r.date === date)],

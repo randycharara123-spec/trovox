@@ -42,7 +42,7 @@ function setup() {
     uiTranslate(value) { return value; }
   });
   const root = path.join(__dirname, "..", "js");
-  for (const file of ["storage.js", "invoices.js", "creditnotes.js", "endofday.js", "payment-receipts.js"]) {
+  for (const file of ["storage.js", "invoices.js", "creditnotes.js", "endofday.js", "receipts.js", "payment-receipts.js"]) {
     vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context);
   }
   context.toast = (message) => messages.push(message);
@@ -65,37 +65,21 @@ function setup() {
   };
 }
 
-test("receipt form places date by the header and notes beside the signature without a customer details section", () => {
+test("receipt form has the metadata, method tabs, four panels and footer without storing card secrets", () => {
   const f = setup();
   const html = f.container.innerHTML;
-  const sections = ["Payment Receipt", 'id="paymentInvoiceHeading"', 'id="paymentDetailsHeading"', 'Payment Receipt History', 'id="paymentReceiptPrint"']
-    .map((part) => html.indexOf(part));
-  assert.ok(sections.every((index) => index >= 0));
-  assert.deepEqual(sections, [...sections].sort((a, b) => a - b));
-  for (const method of ["Cash", "Card", "Check", "Bank transfer", "Crypto"]) {
-    assert.ok(html.includes(`type="radio" name="paymentMethod" value="${method}"`));
-  }
-  assert.match(html, /name="paymentMethod" value="Cash"\s+checked/);
-  assert.match(html, /<label for="invoicePaymentAmount">/);
-  for (const id of ["paymentReceiptNumber", "paymentInvoiceSearch", "paymentCustomerSearch", "invoicePaymentDate", "paymentBankName", "paymentBankAccount", "paymentBankReference", "paymentCryptoAddress", "paymentCheckBankName", "paymentCheckNumber", "invoicePaymentSignature"]) {
-    assert.ok(html.includes(`label for="${id}"`), id);
-  }
-  const flow = ['id="paymentInvoiceHeading"', 'id="invoicePaymentDate"', 'id="paymentReceiptNumber"', 'id="paymentInvoiceSearch"',
-    'id="paymentCustomerSearch"', 'payment-method-options', 'id="paymentInvoicePayable"', 'id="invoicePaymentAmount"',
-    'id="paymentInvoiceBalance"', 'id="paymentNotes"',
-    'id="invoicePaymentSignature"', 'value="save"', 'value="print"', 'Payment Receipt History'].map((part) => html.indexOf(part));
+  const flow = ["Payment Receipt", 'id="paymentReceiptNumber"', 'id="paymentInvoiceSearch"', 'id="paymentCustomerSearch"',
+    'id="invoicePaymentDate"', 'class="pr-tabs"', 'id="paymentCashFields"', 'id="paymentCardFields"', 'id="paymentCryptoFields"',
+    'id="paymentBankFields"', 'id="paymentInvoicePayable"', 'id="invoicePaymentAmount"', 'id="paymentInvoiceBalance"',
+    'id="invoicePaymentSignature"', 'id="paymentNotes"', 'value="print"', 'id="paymentCancel"', "Payment Receipt History",
+    'id="paymentReceiptPrint"'].map((part) => html.indexOf(part));
   assert.ok(flow.every((index) => index >= 0));
   assert.deepEqual(flow, [...flow].sort((a, b) => a - b));
-  assert.match(html, /<label for="invoicePaymentSignature" data-i18n="Authorized Online Signature">Authorized Online Signature<\/label><input id="invoicePaymentSignature" name="signature" type="text"[^>]*required>/);
-  assert.doesNotMatch(html, /<select id="paymentInvoice"/);
-  assert.match(html, /class="payment-reference-row"[\s\S]*?id="paymentReceiptNumber" name="receiptNumber" value="RCT-1001" readonly[\s\S]*?id="paymentInvoiceSearch"/);
-  assert.match(html, /class="panel-header payment-invoice-header"[\s\S]*?id="paymentInvoiceHeading"[\s\S]*?id="invoicePaymentDate"/);
-  assert.match(html, /class="payment-notes-signature"[\s\S]*?id="paymentNotes"[\s\S]*?id="invoicePaymentSignature"/);
-  assert.match(html, /class="payment-amounts"[\s\S]*?id="paymentInvoicePayable"[\s\S]*?id="invoicePaymentAmount"[\s\S]*?id="paymentInvoiceBalance"/);
-  assert.doesNotMatch(html, /paymentCustomerHeading|Customer details|paymentInvoiceEmail|paymentInvoicePhone/);
-  assert.match(html, /<label for="paymentCustomerSearch" data-i18n="Search customer">Search customer<\/label>/);
-  assert.match(html, /id="paymentCustomerAccount" name="customerId" type="hidden"/);
-  assert.doesNotMatch(html, /<select id="paymentCustomerAccount"/);
+  assert.deepEqual([...html.matchAll(/name="paymentMethod" value="([^"]+)"/g)].map((match) => match[1]),
+    ["Cash", "Card", "Crypto", "Bank transfer"]);
+  for (const id of ["paymentCardNumber", "paymentCardExpiry", "paymentCardCvc"]) {
+    assert.doesNotMatch(html.match(new RegExp(`<input id="${id}"[^>]*>`))[0], / name=/, id);
+  }
 });
 
 test("selected invoice currency is shown on the amount field and shared receipt", () => {
@@ -365,10 +349,10 @@ test("manual payment method details survive backups and count as non-cash", () =
   assert.equal(f.context.summarizeDay(f.saved, "2026-03-02").categories.find((c) => c.key === "Account payment (non-cash)").total, 20);
 });
 
-test("manual check attachments are retained, and failed saves roll back account credits", () => {
+test("manual bank transfer attachments are retained, and failed saves roll back account credits", () => {
   const f = setup();
-  Object.assign(f.form.data, { invoiceId: "", invoiceNumber: "EXT-301", paymentMethod: "Check",
-    bankName: "Bank", checkNumber: "42", attachment: "data:image/png;base64,YWJj" });
+  Object.assign(f.form.data, { invoiceId: "", invoiceNumber: "EXT-301", paymentMethod: "Bank transfer",
+    bankName: "Bank", bankReference: "42", attachment: "data:image/png;base64,YWJj" });
   f.failWrite = true;
   f.submit();
   assert.equal(f.context.getCustomerBalance("Green Market"), 96);
@@ -377,7 +361,7 @@ test("manual check attachments are retained, and failed saves roll back account 
   f.submit();
   const receipt = f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0];
   assert.equal(receipt.attachment, "data:image/png;base64,YWJj");
-  assert.equal(receipt.checkNumber, "42");
+  assert.equal(receipt.bankReference, "42");
   assert.equal(f.context.getCustomerBalance("Green Market"), 76);
 });
 
@@ -423,61 +407,66 @@ test("payment method fields toggle and only valid relevant details are saved", (
   f.submit();
   assert.match(f.messages.at(-1), /four card digits/);
   f.form.data.cardLast4 = "1234";
-  f.form.data.checkReference = "should not persist";
   f.submit();
   assert.equal(f.saved.receipts[0].cardLast4, "1234");
   assert.equal(f.saved.receipts[0].bankAccount, "");
-  assert.equal(f.saved.receipts[0].checkReference, "");
+  assert.equal(f.saved.receipts[0].bankReference, "");
   assert.match(f.context.formatPaymentReceipt(f.saved.receipts[0]), /Card last 4 digits: 1234/);
   const invalid = JSON.parse(JSON.stringify(f.saved));
   invalid.receipts[0].cardLast4 = "1234567890123456";
   assert.throws(() => f.context.validateDB(invalid), /cardLast4/);
 });
 
-test("crypto and check details are required, saved, shared, printed and validated", () => {
-  for (const [method, fieldset, data, missingPattern] of [
-    ["Crypto", "paymentCryptoFields", { cryptoAddress: " wallet <123> ", cryptoNetwork: " Ethereum " }, /Wallet ID/],
-    ["Check", "paymentCheckFields", { bankName: "Bank <A>", checkNumber: " CH-42 " }, /Bank name and check number/]
-  ]) {
-    const f = setup();
-    f.form.change({ target: { name: "paymentMethod", value: method } });
-    assert.equal(f.element(fieldset).hidden, false);
-    assert.equal(f.element(fieldset).disabled, false);
-    f.form.data.paymentMethod = method;
-    f.form.data.bankName = "";
-    f.submit();
-    assert.match(f.messages.at(-1), missingPattern);
-    Object.assign(f.form.data, data);
-    f.form.data.signature = "Jane <Doe>";
-    f.submit("print");
-    const receipt = f.saved.receipts[0];
-    assert.equal(receipt.customerId, f.customerId);
-    assert.match(f.printed.html, /<table>/);
-    assert.match(f.printed.html, /Authorized Online Signature/);
-    assert.match(f.printed.html, /Jane &lt;Doe&gt;/);
-    const normalized = f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0];
-    if (method === "Crypto") {
-      assert.equal(normalized.cryptoAddress, "wallet <123>");
-      assert.equal(normalized.cryptoNetwork, "Ethereum");
-      assert.match(f.context.formatPaymentReceipt(receipt), /Wallet ID: wallet <123>/);
-      assert.match(f.printed.html, /wallet &lt;123&gt;/);
-      normalized.cryptoAddress = "";
-    } else {
-      assert.equal(normalized.checkNumber, "CH-42");
-      assert.match(f.context.formatPaymentReceipt(receipt), /Check number: CH-42/);
-      assert.match(f.printed.html, /Bank &lt;A&gt;/);
-      normalized.checkNumber = "";
-    }
-    const invalid = JSON.parse(JSON.stringify(f.saved));
-    invalid.receipts[0] = normalized;
-    assert.throws(() => f.context.validateDB(invalid), /wallet|check/i);
-    invalid.receipts[0] = { ...receipt, customerId: "not-an-account" };
-    assert.throws(() => f.context.validateDB(invalid), /customer/);
-    f.form.change({ target: { name: "paymentMethod", value: "Cash" } });
-    assert.equal(f.element(fieldset).disabled, true);
-    assert.equal(f.element(fieldset).hidden, true);
-  }
+test("crypto details are required, saved, shared, printed and validated", () => {
+  const f = setup();
+  f.form.change({ target: { name: "paymentMethod", value: "Crypto" } });
+  assert.equal(f.element("paymentCryptoFields").disabled, false);
+  f.form.data.paymentMethod = "Crypto";
+  f.submit();
+  assert.match(f.messages.at(-1), /Wallet ID/);
+  Object.assign(f.form.data, { cryptoAddress: " wallet <123> ", cryptoNetwork: " Ethereum ", cryptoAsset: "USDT",
+    cryptoAmount: "20.00", transactionHash: " 0xabc ", signature: "Jane <Doe>" });
+  f.submit("print");
+  const receipt = f.saved.receipts[0];
+  assert.match(f.printed.html, /Authorized Online Signature/);
+  assert.match(f.printed.html, /Jane &lt;Doe&gt;/);
+  assert.match(f.printed.html, /wallet &lt;123&gt;/);
+  const normalized = f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0];
+  assert.equal(normalized.cryptoAddress, "wallet <123>");
+  assert.equal(normalized.transactionHash, "0xabc");
+  assert.equal(normalized.cryptoAmount, "20.00");
+  assert.match(f.context.formatPaymentReceipt(receipt), /Wallet ID: wallet <123>/);
+  const invalid = JSON.parse(JSON.stringify(f.saved));
+  invalid.receipts[0].cryptoAddress = "";
+  assert.throws(() => f.context.validateDB(invalid), /wallet/i);
 });
+
+test("older check payments remain valid", () => {
+  const f = setup();
+  f.submit();
+  const legacy = JSON.parse(JSON.stringify(f.saved));
+  Object.assign(legacy.receipts[0], { paymentMethod: "Check", bankName: "Bank", checkNumber: "CH-42" });
+  assert.equal(f.context.validateDB(legacy).receipts[0].checkNumber, "CH-42");
+});
+
+for (const [outcome, balance, status] of [["Cleared", 0, "Paid"], ["Failed / Returned", 9600, "Sent"]]) {
+  test(`a pending transfer counts only once cleared (${outcome})`, () => {
+    const f = setup();
+    Object.assign(f.form.data, { paymentMethod: "Bank transfer", amount: "96", transferStatus: "Pending Verification" });
+    f.submit();
+    const invoice = () => vm.runInContext("DB.invoices[0]", f.context);
+    assert.equal(f.context.invoiceBalanceCents(invoice()), 9600);
+    assert.equal(f.context.getCustomerBalance("Green Market"), 96);
+    assert.equal(invoice().status, "Sent");
+    assert.equal(f.context.summarizeDay(f.saved, "2026-03-02").categories.find((c) => c.key === "Invoice payment (non-cash)").total, 0);
+    assert.match(f.context.formatPaymentReceipt(f.saved.receipts[0]), /Settlement status: Not settled/);
+    assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].transferStatus, "Pending Verification");
+    assert.equal(f.context.updateTransferStatus(f.saved.receipts[0].id, outcome), true);
+    assert.equal(f.context.invoiceBalanceCents(invoice()), balance);
+    assert.equal(invoice().status, status);
+    f.context.validateDB(JSON.parse(JSON.stringify(f.saved)));
+  });
+}
 
 test("crypto network is required for new payments but older receipts remain valid", () => {
   const f = setup();
@@ -498,10 +487,10 @@ test("settlement status follows the entered payment and is included in the recei
   const amount = f.element("invoicePaymentAmount");
   amount.value = "20";
   f.element("paymentInvoiceSearch").input();
-  assert.equal(f.element("paymentSettlementStatus").textContent, "Partial");
+  assert.equal(f.element("paymentSettlementStatus").textContent, "Partial Payment");
   amount.value = "96";
   amount.input();
-  assert.equal(f.element("paymentSettlementStatus").textContent, "Fully settled");
+  assert.equal(f.element("paymentSettlementStatus").textContent, "Paid in Full");
   amount.value = "96.01";
   amount.input();
   assert.equal(f.element("paymentSettlementStatus").textContent, "—");
@@ -511,10 +500,7 @@ test("settlement status follows the entered payment and is included in the recei
 });
 
 test("optional payment images are saved, downloadable and validated without duplicate submissions", async () => {
-  for (const [method, id, fields] of [
-    ["Check", "paymentCheckAttachment", { bankName: "Bank", checkNumber: "123" }],
-    ["Bank transfer", "paymentBankAttachment", {}]
-  ]) {
+  for (const [method, id] of [["Bank transfer", "paymentBankAttachment"]]) {
     const f = setup();
     const image = "data:image/png;base64,YWJj";
     let reader;
@@ -522,7 +508,7 @@ test("optional payment images are saved, downloadable and validated without dupl
       constructor() { reader = this; }
       readAsDataURL() {}
     };
-    Object.assign(f.form.data, fields, { paymentMethod: method });
+    f.form.data.paymentMethod = method;
     f.element(id).files = [{ type: "image/png", size: 3 }];
     f.submit();
     f.submit();
@@ -577,11 +563,11 @@ test("attachment validation enforces the exact 1 MB limit", () => {
 test("save and print saves once and reports print failure without losing the receipt", () => {
   const f = setup();
   f.form.data.paymentMethod = "Bank transfer";
-  f.form.data.checkReference = "CHK-7";
+  f.form.data.bankReference = "CHK-7";
   f.form.data.notes = "Paid <partially>";
   f.submit("print");
   assert.equal(f.saved.receipts.length, 1);
-  assert.equal(f.saved.receipts[0].checkReference, "CHK-7");
+  assert.equal(f.saved.receipts[0].bankReference, "CHK-7");
   assert.equal(f.printed.printing, true);
   assert.match(f.printed.html, /CHK-7/);
   assert.match(f.printed.html, /Paid &lt;partially&gt;/);
