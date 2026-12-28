@@ -238,7 +238,8 @@ test("warehouse excludes products without a reorder level and labels quantities 
       };
     } },
     localStorage: { getItem() { return null; } },
-    setupProductBarcodeScanner() {}
+    setupProductBarcodeScanner() {},
+    uiTranslate(text, values = {}) { return text.replace(/\{\{(\w+)\}\}/g, (_match, key) => values[key] ?? ""); }
   });
   for (const file of ["storage.js", "warehouse.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file), "utf8"), context);
@@ -259,5 +260,5 @@ test("warehouse excludes products without a reorder level and labels quantities 
   assert.match(modal, /Destination location/);
   const productId = vm.runInContext("DB.products[0].id", context);
   elements.stockProductResults.click({ target: { closest() { return { dataset: { stockProduct: productId } }; } } });
-  assert.match(elements.stockItems.innerHTML, /aria-label="Quantity \(pieces\)"/);
+  assert.match(elements.stockItems.innerHTML, /data-i18n="Quantity \(pieces\)">Quantity \(pieces\)<\/label>/);
 });
