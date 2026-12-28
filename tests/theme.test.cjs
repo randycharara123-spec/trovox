@@ -19,6 +19,26 @@ test("both palettes are shared by the main screens and dialogs", () => {
   assert.match(read("index.html"), /id="endOfDayBtn"[\s\S]*id="themeToggle"[\s\S]*id="logoutBtn"/);
 });
 
+test("dark accent keeps primary controls and indicators distinguishable", () => {
+  const dark = read("css/style.css").match(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/s)[1];
+  const value = (name) => dark.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))[1];
+  const luminance = (hex) => {
+    const channels = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255)
+      .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  };
+  const contrast = (a, b) => {
+    const [darkest, lightest] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (lightest + 0.05) / (darkest + 0.05);
+  };
+  const panel = value("panel"), button = value("button-primary");
+  assert.ok(contrast("#ffffff", button) >= 4.5, "primary button text");
+  assert.ok(contrast("#ffffff", value("button-hover")) >= 4.5, "hovered button text");
+  assert.ok(contrast(button, panel) >= 3, "active item against sidebar");
+  assert.ok(contrast(value("primary"), panel) >= 3, "active indicators against panels");
+  assert.ok(contrast(value("primary-dark"), panel) >= 3, "focus ring against panels");
+});
+
 function setupTheme(initial, unavailable = false) {
   const saved = new Map(initial ? [["trovox-theme", initial]] : []);
   const events = {}, windowEvents = {}, messages = [];
