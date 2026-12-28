@@ -89,6 +89,69 @@ test("invoice month and status filters compose and clearing restores all invoice
   assert.match(container.innerHTML, /data-i18n-param-count="0">0 records/);
 });
 
+test("invoice search and status filters compose and preserve expanded summaries", () => {
+  const control = () => ({ addEventListener(type, handler) { this[type] = handler; } });
+  const badge = { dataset: {} }, search = { ...control(), value: "" }, empty = { hidden: true };
+  const tabs = ["All", "Draft", "Paid"].map((status) => ({
+    ...control(), dataset: { invoiceStatus: status }, classList: { toggle() {} }, setAttribute() {}
+  }));
+  const summaries = [{ hidden: true }, { hidden: true }];
+  const rows = ["Draft", "Paid"].map((status, index) => {
+    const expand = {
+      ...control(), expanded: "false",
+      setAttribute(_name, value) { this.expanded = value; },
+      getAttribute() { return this.expanded; }
+    };
+    return {
+      ...control(), hidden: false, expand,
+      dataset: { invoiceStatus: status, invoiceSearch: index ? "inv-2 bob" : "inv-1 alice", summaryId: `summary-${index}` },
+      querySelector() { return expand; }
+    };
+  });
+  const context = vm.createContext({
+    console, localStorage: { getItem() { return null; } },
+    document: { addEventListener() {}, getElementById(id) {
+      if (id === "invoiceRecordCount") return badge;
+      if (id.startsWith("summary-")) return summaries[Number(id.slice(-1))];
+      return control();
+    } }
+  });
+  for (const file of ["storage.js", "invoices.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file), "utf8"), context);
+  }
+  vm.runInContext(`DB.invoices = [
+    {id:"1", number:"INV-1", customer:"Alice", date:"2024-01-02", status:"Draft", total:10, items:[]},
+    {id:"2", number:"INV-2", customer:"Bob", date:"2024-01-03", status:"Paid", total:20, items:[]}
+  ]`, context);
+  const container = {
+    innerHTML: "",
+    querySelector(selector) { return selector === "#invoiceSearch" ? search : selector === "#invoiceNoMatches" ? empty : null; },
+    querySelectorAll(selector) {
+      if (selector === ".invoice-row" || selector === "#invoiceRowsList tr[data-invoice-status]") return rows;
+      if (selector === "[data-invoice-status].document-tab") return tabs;
+      return [];
+    }
+  };
+  context.renderInvoices(container);
+  rows[0].expand.click();
+  assert.equal(summaries[0].hidden, false);
+  search.value = " ALICE ";
+  search.input();
+  assert.equal(rows[0].hidden, false);
+  assert.equal(rows[1].hidden, true);
+  assert.equal(badge.dataset.i18nParamCount, "1");
+  tabs[2].click();
+  assert.equal(rows[0].hidden, true);
+  assert.equal(summaries[0].hidden, true);
+  assert.equal(empty.hidden, false);
+  tabs[0].click();
+  assert.equal(summaries[0].hidden, false);
+  rows[0].click({ target: { closest: () => true } });
+  assert.equal(summaries[0].hidden, false);
+  rows[0].click({ target: { closest: () => false } });
+  assert.equal(summaries[0].hidden, true);
+});
+
 test("invoice and credit note row actions open the correct saved record", () => {
   const context = vm.createContext({
     console, localStorage: { getItem() { return null; } },

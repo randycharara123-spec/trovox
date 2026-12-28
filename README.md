@@ -154,6 +154,10 @@ until translated.
 - `js/i18n.js` and `locales/` - language selection and translation dictionaries
 - `tests/storage.test.cjs` - backup validation, inventory, and accounting tests
 
+The Invoices page combines search by invoice number or customer with status filters.
+Select an invoice row or its number to expand its summary; on mobile, invoices appear
+as stacked cards. View, print, and draft editing remain available on each invoice.
+
 Invoices in `Draft` status do not change stock. Saving an invoice as `Sent` or `Paid`
 deducts stock and records a signed movement; insufficient stock is rejected. Customer
 balances are described under Customer accounts. The dashboard counts paid invoices and cash sale receipts,

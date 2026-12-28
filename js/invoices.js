@@ -1,22 +1,23 @@
 function renderInvoices(container) {
   const invoices = overviewMonthFilter ? DB.invoices.filter((invoice) => invoice.date.startsWith(`${overviewMonthFilter}-`)) : DB.invoices;
   container.innerHTML = `
-    <div class="panel"><div class="panel-header section-header document-header"><div class="section-header-actions"><button class="btn" id="addInvoiceBtn" data-i18n="Create Invoice">Create Invoice</button><h2 data-i18n="Invoices">Invoices</h2></div><span class="badge badge-blue" id="invoiceRecordCount" data-i18n="{{count}} records" data-i18n-param-count="${invoices.length}">${invoices.length} records</span></div>
+    <div class="panel invoice-list"><div class="panel-header section-header document-header"><div class="section-header-actions"><button class="btn" id="addInvoiceBtn" data-i18n="Create Invoice">Create Invoice</button><h2 data-i18n="Invoices">Invoices</h2></div><label class="invoice-search"><span class="sr-only" data-i18n="Search invoices">Search invoices</span><input id="invoiceSearch" type="search" placeholder="Search invoices" data-i18n-placeholder="Search invoices"></label><span class="badge badge-blue" id="invoiceRecordCount" data-i18n="{{count}} records" data-i18n-param-count="${invoices.length}">${invoices.length} records</span></div>
       <div class="panel-body">
         ${overviewMonthFilter ? `<div class="overview-filter"><span data-i18n="Showing live records for {{month}}" data-i18n-param-month="${overviewMonthFilter}">Showing live records for ${overviewMonthFilter}</span><button type="button" class="btn btn-secondary btn-sm" id="clearInvoiceMonth" data-i18n="Clear month filter">Clear month filter</button></div>` : ""}
-        <div class="document-tabs" role="tablist" aria-label="Invoice status" data-i18n-aria-label="Invoice status">
-          ${["All", "Draft", "Sent", "Paid"].map((status) => `<button type="button" role="tab" class="document-tab ${status === "All" ? "active" : ""}" aria-selected="${status === "All"}" data-invoice-status="${status}" data-i18n="${status}">${status}</button>`).join("")}
+        <div class="document-tabs" role="group" aria-label="Invoice status" data-i18n-aria-label="Invoice status">
+          ${["All", "Draft", "Sent", "Paid"].map((status) => `<button type="button" class="document-tab ${status === "All" ? "active" : ""}" aria-pressed="${status === "All"}" data-invoice-status="${status}" data-i18n="${status}">${status}</button>`).join("")}
         </div>
-        <div class="table-wrap"><table><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Customer">Customer</th><th data-i18n="Date">Date</th><th data-i18n="Status">Status</th><th data-i18n="Currency">Currency</th><th class="text-right" data-i18n="Total">Total</th><th></th></tr></thead>
-      <tbody id="invoiceRowsList">${invoices.slice().reverse().map((invoice) => `
-        <tr data-invoice-status="${escapeHTML(invoice.status)}"><td><strong>${escapeHTML(invoice.number)}</strong></td><td>${escapeHTML(invoice.customer)}</td><td>${formatDate(invoice.date)}</td>
-        <td><span class="badge ${invoice.status === "Paid" ? "badge-green" : "badge-yellow"}" data-i18n="${escapeHTML(invoice.status)}">${escapeHTML(invoice.status)}</span></td>
-        <td>${escapeHTML(invoice.currency || "USD")}</td>
-        <td class="text-right">${money(invoice.total, invoice.currency)}</td><td><div class="document-row-actions">
+        <div class="table-wrap invoice-table-wrap"><table class="invoice-table"><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Customer">Customer</th><th data-i18n="Date">Date</th><th data-i18n="Status">Status</th><th data-i18n="Currency">Currency</th><th class="text-right" data-i18n="Total">Total</th><th></th></tr></thead>
+      <tbody id="invoiceRowsList">${invoices.slice().reverse().map((invoice, index) => `
+        <tr class="invoice-row" data-invoice-status="${escapeHTML(invoice.status)}" data-invoice-search="${escapeHTML(`${invoice.number} ${invoice.customer}`.toLowerCase())}" data-summary-id="invoice-summary-${index}"><td class="invoice-number"><button type="button" class="invoice-expand" aria-expanded="false" aria-controls="invoice-summary-${index}"><span aria-hidden="true" class="invoice-chevron"></span><strong>${escapeHTML(invoice.number)}</strong></button></td><td class="invoice-customer">${escapeHTML(invoice.customer)}</td><td class="invoice-date">${formatDate(invoice.date)}</td>
+        <td class="invoice-status"><span class="badge ${invoice.status === "Paid" ? "badge-green" : "badge-yellow"}" data-i18n="${escapeHTML(invoice.status)}">${escapeHTML(invoice.status)}</span></td>
+        <td class="invoice-currency">${escapeHTML(invoice.currency || "USD")}</td>
+        <td class="text-right invoice-total">${money(invoice.total, invoice.currency)}</td><td class="invoice-actions"><div class="document-row-actions">
         ${invoice.status === "Draft" ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-invoice="${escapeHTML(invoice.id)}" data-i18n="Edit">Edit</button>` : ""}
         <button type="button" class="btn btn-secondary btn-sm" data-view-invoice="${escapeHTML(invoice.id)}" data-i18n="View">View</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-print-invoice="${escapeHTML(invoice.id)}" data-i18n="Print">Print</button></div></td></tr>`).join("") ||
-        `<tr><td colspan="7" class="empty" data-i18n="No invoices yet">No invoices yet</td></tr>`}</tbody></table></div></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-print-invoice="${escapeHTML(invoice.id)}" data-i18n="Print">Print</button></div></td></tr>
+        <tr class="invoice-summary-row" id="invoice-summary-${index}" hidden><td colspan="7"><div class="invoice-summary"><strong data-i18n="Items">Items</strong><ul>${(invoice.items || []).map((item) => `<li><span>${escapeHTML(item.name)} &times; ${item.qty}</span><span>${money(item.qty * item.price, invoice.currency)}</span></li>`).join("")}</ul>${invoice.dueDate ? `<p><span data-i18n="Due date">Due date</span>: ${formatDate(invoice.dueDate)}</p>` : ""}<p><span data-i18n="Tax">Tax</span>: ${invoice.taxRate || 0}% &middot; <span data-i18n="Discount">Discount</span>: ${invoice.discountRate || 0}%</p></div></td></tr>`).join("") ||
+        `<tr><td colspan="7" class="empty" data-i18n="No invoices yet">No invoices yet</td></tr>`}</tbody></table></div><p id="invoiceNoMatches" class="empty" data-i18n="No matching invoices" hidden>No matching invoices</p></div>
     </div>`;
   document.getElementById("addInvoiceBtn").addEventListener("click", () => editInvoice());
   container.querySelectorAll("[data-edit-invoice]").forEach((button) => {
@@ -32,22 +33,47 @@ function renderInvoices(container) {
   container.querySelectorAll("[data-view-invoice]").forEach((button) => {
     button.addEventListener("click", () => viewInvoice(button.dataset.viewInvoice));
   });
+  let selectedStatus = "All";
+  const search = container.querySelector("#invoiceSearch");
+  function filterInvoices() {
+    const query = (search?.value || "").trim().toLowerCase();
+    let count = 0;
+    container.querySelectorAll("#invoiceRowsList tr[data-invoice-status]").forEach((row) => {
+      const visible = (selectedStatus === "All" || row.dataset.invoiceStatus === selectedStatus) &&
+        (!query || (row.dataset.invoiceSearch || "").includes(query));
+      row.hidden = !visible;
+      const summary = row.dataset.summaryId && document.getElementById(row.dataset.summaryId);
+      if (summary) summary.hidden = !visible || row.querySelector(".invoice-expand").getAttribute("aria-expanded") !== "true";
+      if (visible) count += 1;
+    });
+    const countBadge = document.getElementById("invoiceRecordCount");
+    countBadge.textContent = typeof uiTranslate === "function" ? uiTranslate("{{count}} records", { count }) : `${count} records`;
+    countBadge.dataset.i18nParamCount = String(count);
+    const noMatches = container.querySelector("#invoiceNoMatches");
+    if (noMatches) noMatches.hidden = count !== 0 || !invoices.length;
+  }
+  search?.addEventListener("input", filterInvoices);
+  container.querySelectorAll(".invoice-row").forEach((row) => {
+    const button = row.querySelector(".invoice-expand");
+    const summary = document.getElementById(row.dataset.summaryId);
+    function toggleSummary() {
+      const expanded = button.getAttribute("aria-expanded") !== "true";
+      button.setAttribute("aria-expanded", String(expanded));
+      summary.hidden = !expanded;
+    }
+    button.addEventListener("click", toggleSummary);
+    row.addEventListener("click", (event) => {
+      if (!event.target.closest("button, a")) toggleSummary();
+    });
+  });
   container.querySelectorAll("[data-invoice-status].document-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       container.querySelectorAll("[data-invoice-status].document-tab").forEach((item) => {
         item.classList.toggle("active", item === tab);
-        item.setAttribute("aria-selected", String(item === tab));
+        item.setAttribute("aria-pressed", String(item === tab));
       });
-      const status = tab.dataset.invoiceStatus;
-      let count = 0;
-      container.querySelectorAll("#invoiceRowsList tr[data-invoice-status]").forEach((row) => {
-        const visible = status === "All" || row.dataset.invoiceStatus === status;
-        row.hidden = !visible;
-        if (visible) count += 1;
-      });
-      const countBadge = document.getElementById("invoiceRecordCount");
-      countBadge.textContent = `${count} records`;
-      countBadge.dataset.i18nParamCount = String(count);
+      selectedStatus = tab.dataset.invoiceStatus;
+      filterInvoices();
     });
   });
 }
