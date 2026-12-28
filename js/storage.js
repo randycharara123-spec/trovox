@@ -291,7 +291,18 @@ function validateDB(value) {
           return result;
         });
         const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
-        if (!Number.isSafeInteger(cents) || cents !== Math.round(amount * 100)) throw new Error("Receipt total does not match its items.");
+        let taxCents = 0;
+        if (r.taxRate != null || r.taxAmount != null) {
+          const taxRate = number(r, "taxRate"), taxAmount = number(r, "taxAmount");
+          taxCents = Math.round(cents * taxRate / 100);
+          if (taxRate > 100 || Math.abs(taxAmount * 100 - taxCents) > 1e-7) throw new Error("Invalid receipt tax.");
+          Object.assign(receipt, { taxRate, taxAmount });
+        }
+        if (!Number.isSafeInteger(cents + taxCents) || cents + taxCents !== Math.round(amount * 100)) throw new Error("Receipt total does not match its items.");
+        if (r.cryptoNetwork) {
+          receipt.cryptoNetwork = text(r, "cryptoNetwork");
+          if (r.paymentMethod !== "Crypto" || receipt.cryptoNetwork.length > 100) throw new Error("Invalid receipt crypto network.");
+        }
         Object.assign(receipt, { kind: r.kind, customerId: text(r, "customerId", r.paymentMethod === "Credit"), timestamp, items });
         const invoiceNumber = text(r, "invoiceNumber", false), referenceNumber = text(r, "referenceNumber", false), cardLast4 = text(r, "cardLast4", false),
           cryptoAddress = text(r, "cryptoAddress", false);
@@ -843,7 +854,7 @@ function getFinancialSummary(matchesDate = () => true) {
   const paidInvoices = DB.invoices.filter((invoice) => invoice.status === "Paid" && matchesDate(invoice.date));
   const paidReceipts = DB.receipts.filter((receipt) => receipt.kind === "sale" && receipt.paymentMethod !== "Credit" && matchesDate(receipt.date));
   const paidReturns = DB.receipts.filter((receipt) => receipt.kind === "return" && receipt.paymentMethod !== "Credit" && matchesDate(receipt.date));
-  const paidSales = paidInvoices.reduce((sum, invoice) => sum + invoice.total - (invoice.taxAmount || 0), 0) + paidReceipts.reduce((sum, receipt) => sum + receipt.amount, 0) - paidReturns.reduce((sum, receipt) => sum + receipt.amount, 0);
+  const paidSales = paidInvoices.reduce((sum, invoice) => sum + invoice.total - (invoice.taxAmount || 0), 0) + paidReceipts.reduce((sum, receipt) => sum + receipt.amount - (receipt.taxAmount || 0), 0) - paidReturns.reduce((sum, receipt) => sum + receipt.amount - (receipt.taxAmount || 0), 0);
   const creditNotes = DB.creditNotes.filter((credit) => credit.status !== "Draft" && matchesDate(credit.date)).reduce((sum, credit) => sum + credit.amount, 0);
   const costOfGoods = paidInvoices.reduce((invoiceSum, invoice) => invoiceSum + invoice.items.reduce((itemSum, item) => {
     const product = DB.products.find((candidate) => candidate.id === item.productId || candidate.name === item.name);

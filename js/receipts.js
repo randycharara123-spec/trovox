@@ -9,10 +9,15 @@ function formatReceipt(receipt) {
   if (receipt.invoiceNumber) lines.push(`Invoice number (reference): ${receipt.invoiceNumber}`);
   if (receipt.referenceNumber) lines.push(`Reference invoice number: ${receipt.referenceNumber}`);
   if (receipt.cardLast4) lines.push(`Card ending: ${receipt.cardLast4}`);
+  if (receipt.cryptoNetwork) lines.push(`Crypto network: ${receipt.cryptoNetwork}`);
   if (receipt.cryptoAddress) lines.push(`Crypto address: ${receipt.cryptoAddress}`);
   if (receipt.items) {
     lines.push("", "Items:");
     receipt.items.forEach((item) => lines.push(`${item.name} | ${item.qty} x ${money(item.price)} = ${money((receipt.kind === "return" ? -1 : 1) * item.qty * item.price)}`));
+  }
+  if (receipt.taxAmount) {
+    const sign = receipt.kind === "return" ? -1 : 1;
+    lines.push("", `Subtotal: ${money(sign * (receipt.amount - receipt.taxAmount))}`, `Tax (${receipt.taxRate}%): ${money(sign * receipt.taxAmount)}`);
   }
   lines.push("", `Total: ${money((receipt.kind === "return" ? -1 : 1) * receipt.amount)}`);
   if (receipt.signature) lines.push(`Signature: ${receipt.signature}`);
@@ -32,52 +37,186 @@ function nextCashSaleNumber(referenceNumber = "") {
   return nextDocumentNumber("CS", [...DB.invoices, ...references, { number: referenceNumber }]);
 }
 
+const CRYPTO_NETWORKS = {
+  BTC: ["Bitcoin"], ETH: ["Ethereum"],
+  USDT: ["Ethereum (ERC-20)", "Tron (TRC-20)"], USDC: ["Ethereum (ERC-20)", "Solana"]
+};
+
+function totalStock(product) {
+  return PRODUCT_LOCATIONS.reduce((sum, location) => sum + productStockAt(product, location), 0);
+}
+
+// Splits each cart line across stock locations, starting with the product's own.
+function allocateStockLocations(lines, mode) {
+  return lines.flatMap((line) => {
+    const home = PRODUCT_LOCATIONS.includes(line.product.location) ? line.product.location : PRODUCT_LOCATIONS[0];
+    if (mode === "return") return [{ ...line, location: home }];
+    let remaining = line.qty;
+    const parts = [home, ...PRODUCT_LOCATIONS.filter((location) => location !== home)].flatMap((location) => {
+      const qty = Math.min(remaining, productStockAt(line.product, location));
+      remaining -= qty;
+      return qty > 0 ? [{ ...line, qty, location }] : [];
+    });
+    if (remaining) throw new Error("The combined quantity for a product cannot exceed available stock.");
+    return parts;
+  });
+}
+
+function cryptoQRCodeSVG(text) {
+  const matrix = new ZXing.QRCodeWriter().encode(text, ZXing.BarcodeFormat.QR_CODE, 0, 0, new Map());
+  const size = matrix.getWidth();
+  let path = "";
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) if (matrix.get(x, y)) path += `M${x} ${y}h1v1h-1z`;
+  }
+  return `<svg viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges" aria-hidden="true"><rect width="${size}" height="${size}" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+}
+
+function setupCryptoPayment(amountDue) {
+  const element = (id) => document.getElementById(id);
+  const asset = element("receiptCryptoAsset"), network = element("receiptCryptoNetwork");
+  const address = element("receiptCryptoAddress"), qr = element("receiptCryptoQR");
+  let mode = "sale", rate = 0, status = "", request = 0, timer;
+  const currency = () => CRYPTO_NETWORKS[asset.value] ? asset.value : "BTC";
+  const label = () => `${currency()} · ${CRYPTO_NETWORKS[currency()].includes(network.value) ? network.value : CRYPTO_NETWORKS[currency()][0]}`;
+  function showQR() {
+    const text = address.value.trim();
+    qr.hidden = mode === "return" || !text || typeof ZXing === "undefined";
+    qr.innerHTML = qr.hidden ? "" : cryptoQRCodeSVG(text);
+  }
+  function update() {
+    const rateText = element("receiptCryptoRate"), amountText = element("receiptCryptoAmount");
+    rateText.textContent = rate ? `1 ${currency()} = ${money(rate)}` : status && uiTranslate(status);
+    amountText.textContent = rate ? `≈ ${(amountDue() / rate).toFixed(["BTC", "ETH"].includes(currency()) ? 8 : 2)} ${currency()}` : "";
+  }
+  async function loadRate() {
+    const id = ++request;
+    rate = 0;
+    status = "Loading rate…";
+    update();
+    try {
+      const response = await fetch(`https://api.coinbase.com/v2/prices/${currency()}-USD/spot`, { signal: AbortSignal.timeout(10000) });
+      const value = response.ok ? Number((await response.json()).data?.amount) : 0;
+      if (!(value > 0)) throw new Error("Invalid rate response");
+      if (id !== request) return;
+      rate = value;
+    } catch (error) {
+      if (id !== request) return;
+      console.error("Could not load the crypto rate.", error);
+      status = "Rate unavailable";
+    }
+    update();
+  }
+  // Only the address last used to receive a sale on this network is suggested.
+  function selectNetwork() {
+    const previous = mode === "return" ? null : DB.receipts.slice().reverse().find((receipt) =>
+      receipt.kind === "sale" && receipt.cryptoAddress && receipt.cryptoNetwork === label());
+    address.value = previous?.cryptoAddress || "";
+    showQR();
+  }
+  function selectAsset() {
+    network.innerHTML = CRYPTO_NETWORKS[currency()].map((name) => `<option value="${name}">${name}</option>`).join("");
+    network.value = CRYPTO_NETWORKS[currency()][0];
+    selectNetwork();
+  }
+  function close() {
+    request++;
+    if (timer) clearInterval(timer);
+    timer = undefined;
+  }
+  asset.addEventListener("change", () => { selectAsset(); loadRate(); });
+  network.addEventListener("change", selectNetwork);
+  address.addEventListener("input", showQR);
+  element("refreshCryptoRate").addEventListener("click", loadRate);
+  element("copyCryptoAddress").addEventListener("click", async () => {
+    const text = address.value.trim();
+    if (!text) { toast("Enter a wallet address first.", "error"); return; }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Address copied", "success");
+    } catch (error) {
+      console.error("Could not copy the address.", error);
+      toast("Could not copy the address.", "error");
+    }
+  });
+  return {
+    network: label, update, close,
+    open(nextMode) {
+      close();
+      mode = nextMode;
+      selectAsset();
+      if (typeof fetch !== "function") return;
+      loadRate();
+      timer = setInterval(() => { if (address.isConnected) loadRate(); else close(); }, 60000);
+    }
+  };
+}
+
 function renderReceipts(container) {
   const items = [];
   let mode = "sale";
   container.innerHTML = `
-    <div class="panel pos-panel">
-      <div class="panel-header pos-header"><h2 data-i18n="Cash Sales">Cash Sales</h2>
+    <div class="pos-screen">
+      <div class="pos-header"><h2 data-i18n="Cash Sales">Cash Sales</h2>
         <div id="receiptMode" class="mode-toggle" role="radiogroup" aria-label="Transaction mode" data-i18n-aria-label="Transaction mode">
           <label><input type="radio" name="receiptMode" value="sale" checked><span data-i18n="New sale">New sale</span></label>
           <label><input type="radio" name="receiptMode" value="return"><span data-i18n="Return Sale">Return Sale</span></label>
         </div></div>
-      <div class="panel-body">
-        <form id="receiptForm" class="form-grid pos-form" data-explicit-save>
-          <div class="field full pos-details">
-            <div class="field"><label for="receiptInvoiceNumber" data-i18n="Invoice number">Invoice number</label><input id="receiptInvoiceNumber" name="invoiceNumber" value="${escapeHTML(nextCashSaleNumber())}" readonly></div>
-            <div class="field"><label for="receiptDate" data-i18n="Date">Date</label><input id="receiptDate" type="date" value="${now()}" readonly></div>
-            <div class="field"><label id="receiptCustomerLabel" for="receiptCustomer" data-i18n="Customer (optional)">Customer (optional)</label><select id="receiptCustomer" name="customer">
-              <option value="" data-i18n="Walk-in customer">Walk-in customer</option>${DB.customers.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`).join("")}</select></div>
-          </div>
-          <div class="field full pos-command">
+        <form id="receiptForm" class="pos-form pos-layout" data-explicit-save>
+          <div class="pos-main">
+          <div class="field pos-command">
             <label class="sr-only" for="productSearch" data-i18n="Search products or barcode">Search products or barcode</label>
             <div class="pos-commandbar">
-              <button type="button" class="btn" id="addReceiptBarcode"><span aria-hidden="true">+</span><span data-i18n="Add">Add</span></button>
+              <button type="button" class="btn" id="addReceiptBarcode"><span aria-hidden="true">+</span><span data-i18n="Add Item">Add Item</span></button>
               <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="productSearch" type="search" autocomplete="off" placeholder="Search products or barcode" data-i18n-placeholder="Search products or barcode">
                 <button type="button" class="pos-scan-button" id="scanSearchBarcode" aria-label="Scan barcode with camera" data-i18n-aria-label="Scan barcode with camera" title="Scan barcode with camera" data-i18n-title="Scan barcode with camera"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M8 9v6m3-6v6m3-6v6m2-6v6"/></svg></button></div>
             </div>
             <div id="receiptProductResults" class="receipt-product-results" aria-label="Product search results" data-i18n-aria-label="Product search results"></div>
             <span id="receiptProductSearchEmpty" class="muted" role="status" data-i18n="No products found" hidden>No products found</span></div>
-          <div class="field full hidden" id="searchBarcodeScanner"><video id="searchBarcodeVideo" playsinline muted aria-label="Camera barcode preview" data-i18n-aria-label="Camera barcode preview"></video>
+          <div class="field hidden" id="searchBarcodeScanner"><video id="searchBarcodeVideo" playsinline muted aria-label="Camera barcode preview" data-i18n-aria-label="Camera barcode preview"></video>
             <p id="searchBarcodeStatus" class="muted" role="status" data-i18n-live></p><button type="button" class="btn btn-secondary" id="stopSearchBarcodeScanner" data-i18n="Close scanner">Close scanner</button></div>
-          <div class="field full pos-cart"><div class="table-wrap"><table><thead><tr><th data-i18n="Product">Product</th><th data-i18n="Quantity">Quantity</th><th data-i18n="Location">Location</th><th data-i18n="Price">Price</th><th data-i18n="Total">Total</th><th></th></tr></thead><tbody id="receiptItems"></tbody></table></div>
-            <strong class="pos-total"><span data-i18n="Total">Total</span> <span id="receiptTotal" aria-live="polite"></span></strong></div>
-          <details class="field full pos-created"><summary data-i18n="Invoice number (reference)">Invoice number (reference)</summary>
+          <div class="pos-cart"><table><thead><tr><th data-i18n="Description">Description</th><th data-i18n="Quantity">Quantity</th><th data-i18n="Price">Price</th><th data-i18n="Total">Total</th><th></th></tr></thead><tbody id="receiptItems"></tbody></table></div>
+          </div>
+          <aside class="pos-summary" aria-labelledby="posSummaryTitle">
+          <h3 id="posSummaryTitle" data-i18n="Checkout and payment">Checkout and payment</h3>
+          <div class="pos-details">
+            <div class="field"><label for="receiptInvoiceNumber" data-i18n="Invoice number">Invoice number</label><input id="receiptInvoiceNumber" name="invoiceNumber" value="${escapeHTML(nextCashSaleNumber())}" readonly></div>
+            <div class="field"><label for="receiptDate" data-i18n="Date">Date</label><input id="receiptDate" type="date" value="${now()}" readonly></div>
+            <div class="field pos-wide"><label for="receiptCustomer" data-i18n="Customer (optional)">Customer (optional)</label><select id="receiptCustomer" name="customer">
+              <option value="" data-i18n="Walk-in customer">Walk-in customer</option>${DB.customers.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`).join("")}</select></div>
+          </div>
+          <details class="field pos-created"><summary data-i18n="Invoice number (reference)">Invoice number (reference)</summary>
             <label class="sr-only" for="receiptInvoiceReference" data-i18n="Invoice number (reference)">Invoice number (reference)</label><input id="receiptInvoiceReference" name="referenceNumber" maxlength="100" autocomplete="off"></details>
-          <details class="field full pos-created"><summary data-i18n="Created at (UTC)">Created at (UTC)</summary>
+          <details class="field pos-created"><summary data-i18n="Created at (UTC)">Created at (UTC)</summary>
             <label class="sr-only" for="receiptCreatedAt" data-i18n="Created at (UTC)">Created at (UTC)</label><input id="receiptCreatedAt" type="text" placeholder="Recorded on save" data-i18n-placeholder="Recorded on save" readonly></details>
-          <div class="field full" id="receiptVisaDetails" hidden><label for="receiptCardLast4" data-i18n="Card last 4 digits (optional)">Card last 4 digits (optional)</label><input id="receiptCardLast4" name="cardLast4" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled>
+          <dl class="pos-totals">
+            <div><dt data-i18n="Subtotal">Subtotal</dt><dd id="receiptSubtotal"></dd></div>
+            <div><dt><label for="receiptTaxRate" data-i18n="Tax rate (%)">Tax rate (%)</label> <input id="receiptTaxRate" type="number" min="0" max="100" step=".01" value="0" inputmode="decimal"></dt><dd id="receiptTax"></dd></div>
+            <div class="pos-total"><dt data-i18n="Total">Total</dt><dd id="receiptTotal" aria-live="polite"></dd></div>
+          </dl>
+          <fieldset class="pos-payment"><legend class="sr-only" data-i18n="Payment method">Payment method</legend><div id="receiptPaymentMethods" class="pos-payment-options">
+            ${["Cash", "Visa", "Crypto"].map((method) => `<label><input type="radio" name="paymentMethod" value="${method}" ${method === "Cash" ? "checked" : ""} required><span data-i18n="${method}">${method}</span></label>`).join("")}
+          </div></fieldset>
+          <div class="field" id="receiptVisaDetails" hidden><label for="receiptCardLast4" data-i18n="Card last 4 digits (optional)">Card last 4 digits (optional)</label><input id="receiptCardLast4" name="cardLast4" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled>
             <span class="muted" data-i18n="Do not enter a full card number or security code.">Do not enter a full card number or security code.</span></div>
-          <div class="field full" id="receiptCryptoDetails" hidden><label for="receiptCryptoAddress" data-i18n="Crypto address (optional)">Crypto address (optional)</label><input id="receiptCryptoAddress" name="cryptoAddress" maxlength="200" autocomplete="off" disabled></div>
-          <p id="saleNote" class="field full muted pos-note" data-i18n="Credit sales require an approved customer. Visa and Crypto payments must be completed separately.">Credit sales require an approved customer. Visa and Crypto payments must be completed separately.</p>
-          <p id="returnNote" class="field full muted" data-i18n="Returns are unlinked; verify the refund price and payment method. Returned items are added to the selected location." hidden>Returns are unlinked; verify the refund price and payment method. Returned items are added to the selected location.</p>
-          <div class="field full pos-footer">
-            <fieldset class="pos-payment"><legend data-i18n="Payment method">Payment method</legend><div id="receiptPaymentMethods" class="pos-payment-options">
-              ${["Cash", "Visa", "Crypto", "Credit"].map((method) => `<label><input type="radio" name="paymentMethod" value="${method}" ${method === "Cash" ? "checked" : ""} required><span data-i18n="${method}">${method}</span></label>`).join("")}
-            </div></fieldset>
-            <div class="pos-checkout"><button class="btn pos-save" type="submit" data-i18n="Save and Print">Save and Print</button>
-              <label class="pos-skip-print"><input id="skipReceiptPrint" type="checkbox"><span data-i18n="Skip printing">Skip printing</span></label></div></div>
+          <div id="receiptCryptoDetails" class="pos-crypto" hidden>
+            <div class="pos-crypto-selects">
+              <div class="field"><label for="receiptCryptoAsset" data-i18n="Currency">Currency</label><select id="receiptCryptoAsset">${Object.keys(CRYPTO_NETWORKS).map((asset) => `<option value="${asset}">${asset}</option>`).join("")}</select></div>
+              <div class="field"><label for="receiptCryptoNetwork" data-i18n="Network">Network</label><select id="receiptCryptoNetwork"></select></div>
+            </div>
+            <div class="field"><label for="receiptCryptoAddress" data-i18n="Wallet address (optional)">Wallet address (optional)</label>
+              <div class="pos-wallet"><input id="receiptCryptoAddress" name="cryptoAddress" maxlength="200" autocomplete="off" spellcheck="false" disabled><button type="button" class="btn btn-secondary btn-sm" id="copyCryptoAddress" data-i18n="Copy">Copy</button></div></div>
+            <div class="pos-crypto-pay"><div id="receiptCryptoQR" class="pos-qr" role="img" aria-label="Wallet address QR code" data-i18n-aria-label="Wallet address QR code" hidden></div>
+              <div class="pos-rate" role="status"><span id="receiptCryptoRate"></span><strong id="receiptCryptoAmount"></strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="refreshCryptoRate" data-i18n="Refresh rate">Refresh rate</button></div></div>
+            <p class="muted pos-note" data-i18n="Verify the currency, network and address. Rates are estimates from Coinbase.">Verify the currency, network and address. Rates are estimates from Coinbase.</p>
+          </div>
+          <p id="saleNote" class="muted pos-note" data-i18n="Visa and Crypto payments must be completed separately.">Visa and Crypto payments must be completed separately.</p>
+          <p id="returnNote" class="muted pos-note" data-i18n="Returns are unlinked; verify the refund price and payment method. Returned items are added to the product's location." hidden>Returns are unlinked; verify the refund price and payment method. Returned items are added to the product's location.</p>
+          <button class="btn pos-save" type="submit" data-i18n="Save and Print">Save and Print</button>
+          <label class="pos-skip-print"><input id="skipReceiptPrint" type="checkbox"><span data-i18n="Skip printing">Skip printing</span></label>
+          </aside>
+          <div class="pos-mobilebar"><span><span data-i18n="Total">Total</span><strong id="receiptMobileTotal"></strong></span><button class="btn pos-save" type="submit" data-i18n="Save and Print">Save and Print</button></div>
         </form>
         <details class="receipt-payment"><summary data-i18n="Record account payment">Record account payment</summary>
           <form id="accountPaymentForm" class="account-payment-receipt" data-explicit-save>
@@ -92,9 +231,8 @@ function renderReceipts(container) {
             </div><div class="account-payment-actions"><button class="btn btn-secondary" type="submit" value="save" data-i18n="Save receipt">Save receipt</button><button class="btn" type="submit" value="print" data-i18n="Save and print / PDF">Save and print / PDF</button></div>
           </form>
         </details>
-      </div>
     </div>
-    <div class="panel"><div class="panel-header"><h2 data-i18n="Cash Sales log">Cash Sales log</h2></div>
+    <div class="panel pos-log"><div class="panel-header"><h2 data-i18n="Cash Sales log">Cash Sales log</h2></div>
       <div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Customer">Customer</th><th data-i18n="Payment method">Payment method</th><th class="text-right" data-i18n="Amount">Amount</th><th data-i18n="Actions">Actions</th></tr></thead>
         <tbody>${DB.receipts.slice().reverse().map((r) => {
           const text = formatReceipt(r);
@@ -118,18 +256,24 @@ function renderReceipts(container) {
   const invoiceReference = document.getElementById("receiptInvoiceReference");
   invoiceReference.addEventListener("input", () => { invoiceNumberInput.value = nextCashSaleNumber(invoiceReference.value.trim()); });
   const customerSelect = document.getElementById("receiptCustomer");
-  const customerLabel = document.getElementById("receiptCustomerLabel");
   const cardLast4 = document.getElementById("receiptCardLast4");
   const cryptoAddress = document.getElementById("receiptCryptoAddress");
+  const taxRateInput = document.getElementById("receiptTaxRate");
+  const signed = (cents) => money((mode === "return" && cents ? -cents : cents) / 100);
+  const saleTotals = () => {
+    const subtotal = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
+    const rate = Number(taxRateInput.value) || 0;
+    const tax = rate > 0 && rate <= 100 ? Math.round(subtotal * rate / 100) : 0;
+    return { rate, subtotal, tax, total: subtotal + tax };
+  };
+  const crypto = setupCryptoPayment(() => saleTotals().total / 100);
   const updatePaymentFields = (method) => {
     document.getElementById("receiptVisaDetails").hidden = method !== "Visa";
     document.getElementById("receiptCryptoDetails").hidden = method !== "Crypto";
     cardLast4.disabled = method !== "Visa";
     cryptoAddress.disabled = method !== "Crypto";
-    customerSelect.required = method === "Credit";
-    const label = method === "Credit" ? "Customer" : "Customer (optional)";
-    customerLabel.textContent = uiTranslate(label);
-    customerLabel.setAttribute("data-i18n", label);
+    if (method === "Crypto") crypto.open(mode);
+    else crypto.close();
   };
   document.getElementById("receiptPaymentMethods").addEventListener("change", (event) => {
     if (event.target.name === "paymentMethod") updatePaymentFields(event.target.value);
@@ -137,11 +281,17 @@ function renderReceipts(container) {
   updatePaymentFields("Cash");
   form.addEventListener("focusin", () => { document.getElementById("receiptDate").value = now(); });
   const updateTotal = () => {
-    const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
-    total.textContent = money((mode === "return" && cents ? -cents : cents) / 100);
+    const totals = saleTotals();
+    document.getElementById("receiptSubtotal").textContent = signed(totals.subtotal);
+    document.getElementById("receiptTax").textContent = signed(totals.tax);
+    total.textContent = signed(totals.total);
+    document.getElementById("receiptMobileTotal").textContent = signed(totals.total);
+    crypto.update();
   };
+  taxRateInput.addEventListener("input", updateTotal);
   function renderItems() {
-    rows.innerHTML = !items.length ? `<tr class="pos-empty"><td colspan="6" class="empty" data-i18n="No items yet">No items yet</td></tr>` : items.map((item, index) => `<tr><td>${escapeHTML(item.name)}</td><td><input class="receipt-qty" data-index="${index}" type="number" min="1" step="1" value="${item.qty}" aria-label="Quantity" data-i18n-aria-label="Quantity" required></td><td><select class="receipt-location" data-index="${index}" aria-label="Location" data-i18n-aria-label="Location">${PRODUCT_LOCATIONS.map((location) => `<option value="${location}" data-i18n="${location}" ${location === item.location ? "selected" : ""}>${location} (${productStockAt(DB.products.find((product) => product.id === item.productId), location)})</option>`).join("")}</select></td><td>${mode === "return" ? `<input class="receipt-price" data-index="${index}" type="number" min="0" step=".01" value="${item.price}" aria-label="Price" data-i18n-aria-label="Price" required>` : money(item.price)}</td><td data-line-total="${index}">${money((mode === "return" ? -1 : 1) * item.price * item.qty)}</td><td><button type="button" class="btn btn-secondary btn-sm btn-icon btn-icon-delete" data-remove-item="${index}" aria-label="Remove" data-i18n-aria-label="Remove" title="Remove" data-i18n-title="Remove"><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg#delete"></use></svg></button></td></tr>`).join("");
+    const label = (text) => `<span class="pos-cell-label" data-i18n="${text}">${text}</span>`;
+    rows.innerHTML = !items.length ? `<tr class="pos-empty"><td colspan="5" class="empty" data-i18n="No items yet">No items yet</td></tr>` : items.map((item, index) => `<tr><td class="pos-item-name">${escapeHTML(item.name)}</td><td class="pos-item-qty">${label("Quantity")}<input class="receipt-qty" data-index="${index}" type="number" min="1" step="1" value="${item.qty}" aria-label="Quantity" data-i18n-aria-label="Quantity" required></td><td class="pos-item-price">${label("Price")}${mode === "return" ? `<input class="receipt-price" data-index="${index}" type="number" min="0" step=".01" value="${item.price}" aria-label="Price" data-i18n-aria-label="Price" required>` : `<span>${money(item.price)}</span>`}</td><td class="pos-item-total">${label("Total")}<strong data-line-total="${index}">${money((mode === "return" ? -1 : 1) * item.price * item.qty)}</strong></td><td class="pos-item-remove"><button type="button" class="btn btn-secondary btn-sm btn-icon btn-icon-delete" data-remove-item="${index}" aria-label="Remove" data-i18n-aria-label="Remove" title="Remove" data-i18n-title="Remove"><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg#delete"></use></svg></button></td></tr>`).join("");
     updateTotal();
   }
   modeToggle.addEventListener("change", (event) => {
@@ -156,22 +306,18 @@ function renderReceipts(container) {
     document.getElementById("saleNote").hidden = mode === "return";
     clearProductSearch();
     renderItems();
+    if (!document.getElementById("receiptCryptoDetails").hidden) crypto.open(mode);
     productSearch.focus();
   });
   function addProduct(product) {
     product = DB.products.find((item) => item.id === product.id);
     if (!product) { toast("Choose a valid product.", "error"); return false; }
-    const available = (place) => productStockAt(product, place) -
-      items.filter((item) => item.productId === product.id && item.location === place).reduce((sum, item) => sum + item.qty, 0);
-    const location = mode === "return" ? (PRODUCT_LOCATIONS.includes(product.location) ? product.location : PRODUCT_LOCATIONS[0]) :
-      PRODUCT_LOCATIONS.includes(product.location) && available(product.location) > 0
-      ? product.location : PRODUCT_LOCATIONS.find((place) => available(place) > 0);
-    if (!location) { toast("No stock available for this product.", "error"); return false; }
-    const existing = items.find((item) => item.productId === product.id && item.location === location);
+    const existing = items.find((item) => item.productId === product.id);
+    if (mode === "sale" && (existing?.qty || 0) >= totalStock(product)) { toast("No stock available for this product.", "error"); return false; }
     const priceCents = Math.round(product.price * 100);
     if (!Number.isSafeInteger(priceCents) || priceCents < 0) { toast("Product price is outside the supported range.", "error"); return false; }
     if (existing) existing.qty += 1;
-    else items.push({ productId: product.id, name: product.name, qty: 1, price: priceCents / 100, cost: product.cost, location });
+    else items.push({ productId: product.id, name: product.name, qty: 1, price: priceCents / 100, cost: product.cost });
     renderItems();
     return true;
   }
@@ -224,14 +370,9 @@ function renderReceipts(container) {
   });
   document.getElementById("addReceiptBarcode").addEventListener("click", addSearch);
   setupProductBarcodeScanner(form, true, addBarcode);
-  const validCartChange = (index, changes) => {
-    const lines = items.map((item, current) => ({
-      ...item, ...(current === index ? changes : {}),
-      product: DB.products.find((product) => product.id === item.productId)
-    }));
-    if (lines.some((line) => !line.product || !PRODUCT_LOCATIONS.includes(line.location))) return false;
-    if (mode === "return") return true;
-    try { invoiceStockQuantities(lines); return true; } catch (error) { return false; }
+  const validQuantity = (index, qty) => {
+    const product = DB.products.find((entry) => entry.id === items[index]?.productId);
+    return Boolean(product) && (mode === "return" || qty <= totalStock(product));
   };
   rows.addEventListener("input", (event) => {
     if (event.target.matches(".receipt-price")) {
@@ -242,7 +383,7 @@ function renderReceipts(container) {
       }
       event.target.setCustomValidity("");
       items[index].price = price;
-      rows.querySelector(`[data-line-total="${index}"]`).textContent = money(-price * items[index].qty);
+      rows.querySelector(`[data-line-total="${index}"]`).textContent = money(-Math.round(price * 100) * items[index].qty / 100);
       updateTotal();
       return;
     }
@@ -253,7 +394,7 @@ function renderReceipts(container) {
       event.target.setCustomValidity("");
       return;
     }
-    if (!validCartChange(index, { qty })) {
+    if (!validQuantity(index, qty)) {
       event.target.setCustomValidity(uiTranslate("The combined quantity for a product cannot exceed available stock."));
       return;
     }
@@ -270,12 +411,8 @@ function renderReceipts(container) {
       const qty = Number(event.target.value);
       const index = Number(event.target.dataset.index);
       if (!Number.isSafeInteger(qty) || qty < 1) { toast("Quantity must be a valid whole number.", "error"); renderItems(); return; }
-      if (!validCartChange(index, { qty })) { toast("The combined quantity for a product cannot exceed available stock.", "error"); renderItems(); return; }
+      if (!validQuantity(index, qty)) { toast("The combined quantity for a product cannot exceed available stock.", "error"); renderItems(); return; }
       items[index].qty = qty;
-    } else if (event.target.matches(".receipt-location")) {
-      const index = Number(event.target.dataset.index);
-      if (!validCartChange(index, { location: event.target.value })) { toast("The combined quantity for a product cannot exceed available stock.", "error"); renderItems(); return; }
-      items[index].location = event.target.value;
     } else return;
     renderItems();
   });
@@ -290,8 +427,7 @@ function renderReceipts(container) {
     if (!form.reportValidity()) return;
     const data = Object.fromEntries(new FormData(form));
     const customer = DB.customers.find((c) => c.id === data.customer);
-    if (!["Cash", "Visa", "Crypto", "Credit"].includes(data.paymentMethod) || (data.customer && !customer)) { toast("Choose a valid customer and payment method.", "error"); return; }
-    if (data.paymentMethod === "Credit" && !customer) { toast(mode === "return" ? "Choose a customer for a credit return." : "Choose a customer for a credit sale.", "error"); return; }
+    if (!["Cash", "Visa", "Crypto"].includes(data.paymentMethod) || (data.customer && !customer)) { toast("Choose a valid customer and payment method.", "error"); return; }
     const referenceNumber = (data.referenceNumber || "").trim();
     const invoiceNumber = nextCashSaleNumber(referenceNumber);
     const last4 = data.paymentMethod === "Visa" ? (data.cardLast4 || "").trim() : "";
@@ -300,21 +436,23 @@ function renderReceipts(container) {
       toast("Check the invoice number and payment details.", "error"); return;
     }
     if (!items.length) { toast("Add at least one product.", "error"); return; }
-    const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
+    const { rate, tax, total: cents } = saleTotals();
+    if (rate < 0 || rate > 100) { toast("Tax rate must be between 0 and 100.", "error"); return; }
     if (!Number.isSafeInteger(cents) || cents < 1) { toast("Receipt total must be a valid positive amount.", "error"); return; }
-    const lines = items.map((item) => ({ ...item, product: DB.products.find((p) => p.id === item.productId) }));
-    if (lines.some((line) => !line.product || !Number.isSafeInteger(line.qty) || line.qty < 1)) { toast("Choose valid products and quantities.", "error"); return; }
-    if (data.paymentMethod === "Credit" && mode === "sale") {
-      const error = invoiceCreditError(customer.name, cents / 100, true);
-      if (error) { toast(error, "error"); return; }
+    const cartLines = items.map((item) => ({ ...item, product: DB.products.find((p) => p.id === item.productId) }));
+    if (cartLines.some((line) => !line.product || !Number.isSafeInteger(line.qty) || line.qty < 1 ||
+        !Number.isSafeInteger(Math.round(line.price * 100)) || line.price < 0 || Math.abs(line.price * 100 - Math.round(line.price * 100)) > 1e-7)) {
+      toast("Choose valid products and quantities.", "error"); return;
     }
-    let quantities;
-    if (lines.some((line) => !PRODUCT_LOCATIONS.includes(line.location) || !Number.isSafeInteger(Math.round(line.price * 100)) || line.price < 0 || Math.abs(line.price * 100 - Math.round(line.price * 100)) > 1e-7)) { toast("Choose valid products and quantities.", "error"); return; }
-    if (mode === "sale") {
-      try { quantities = invoiceStockQuantities(lines); } catch (error) { toast(error.message, "error"); return; }
-    }
+    let lines, quantities;
+    try {
+      lines = allocateStockLocations(cartLines, mode);
+      if (mode === "sale") quantities = invoiceStockQuantities(lines);
+    } catch (error) { toast(error.message, "error"); return; }
     const timestamp = new Date().toISOString(), date = timestamp.slice(0, 10);
-    const receipt = { id: uid("R"), number: nextDocumentNumber("RCT", DB.receipts), date, timestamp, kind: mode, customerId: customer?.id || "", customer: customer?.name || "", paymentMethod: data.paymentMethod, invoiceNumber, referenceNumber, cardLast4: last4, cryptoAddress: address, amount: cents / 100, signature: "", items };
+    const receipt = { id: uid("R"), number: nextDocumentNumber("RCT", DB.receipts), date, timestamp, kind: mode, customerId: customer?.id || "", customer: customer?.name || "", paymentMethod: data.paymentMethod, invoiceNumber, referenceNumber, cardLast4: last4, cryptoAddress: address, amount: cents / 100, signature: "", items: lines.map(({ product, ...item }) => item) };
+    if (data.paymentMethod === "Crypto") receipt.cryptoNetwork = crypto.network();
+    if (tax) Object.assign(receipt, { taxRate: rate, taxAmount: tax / 100 });
     const previous = JSON.parse(JSON.stringify(DB));
     try {
       if (mode === "return") lines.forEach((line) => recordStockMovement(line.product, "Stock in", line.qty, date, line.location));

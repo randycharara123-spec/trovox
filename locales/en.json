@@ -643,5 +643,22 @@
   "Register Purchase": "Register Purchase",
   "Search purchases": "Search purchases",
   "Purchase status": "Purchase status",
-  "No matching purchases": "No matching purchases"
+  "No matching purchases": "No matching purchases",
+  "Loading rate…": "Loading rate…",
+  "Rate unavailable": "Rate unavailable",
+  "Address copied": "Address copied",
+  "Could not copy the address.": "Could not copy the address.",
+  "Enter a wallet address first.": "Enter a wallet address first.",
+  "Tax rate must be between 0 and 100.": "Tax rate must be between 0 and 100.",
+  "Add Item": "Add Item",
+  "Checkout and payment": "Checkout and payment",
+  "Subtotal": "Subtotal",
+  "Tax rate (%)": "Tax rate (%)",
+  "Wallet address (optional)": "Wallet address (optional)",
+  "Copy": "Copy",
+  "Wallet address QR code": "Wallet address QR code",
+  "Refresh rate": "Refresh rate",
+  "Verify the currency, network and address. Rates are estimates from Coinbase.": "Verify the currency, network and address. Rates are estimates from Coinbase.",
+  "Visa and Crypto payments must be completed separately.": "Visa and Crypto payments must be completed separately.",
+  "Returns are unlinked; verify the refund price and payment method. Returned items are added to the product's location.": "Returns are unlinked; verify the refund price and payment method. Returned items are added to the product's location."
 }

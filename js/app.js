@@ -70,8 +70,8 @@ function dashboardDetail(type) {
   const details = {
     sales: { title: "Net Sales", rows: [
       ...paid.map((i)=>[i.date, i.number, i.total-(i.taxAmount||0)]),
-      ...DB.receipts.filter((r)=>r.kind==="sale" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, r.amount]),
-      ...DB.receipts.filter((r)=>r.kind==="return" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, -r.amount]),
+      ...DB.receipts.filter((r)=>r.kind==="sale" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, r.amount-(r.taxAmount||0)]),
+      ...DB.receipts.filter((r)=>r.kind==="return" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, (r.taxAmount||0)-r.amount]),
       ...DB.creditNotes.filter((c)=>c.status!=="Draft" && matchesDate(c.date)).map((c)=>[c.date, c.number, -c.amount])
     ] },
     stock: { title: "Stock value", rows: DB.products.map((p)=>["", p.name, p.stock*p.cost]) },
