@@ -280,3 +280,34 @@ test("invoice selector links, restores cancelled choices, and unlinks without lo
   assert.match(message, /no remaining items/);
   assert.equal(enabled, true);
 });
+
+test("restocked credits and cash expenses flow into stock, drawer cash and daily profit", () => {
+  const context = setup();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/endofday.js"), "utf8"), context);
+  const result = vm.runInContext(`(() => {
+    const invoice = DB.invoices[0];
+    invoice.status = "Paid"; invoice.taxRate = 10;
+    invoice.total = invoiceTotals(invoice.items, 0, 10).total;
+    invoice.taxAmount = invoiceTotals(invoice.items, 0, 10).tax;
+    const product = DB.products.find((item) => item.id === invoice.items[0].productId);
+    const stock = product.stock;
+    const before = summarizeDay(DB, invoice.date);
+    const note = buildCreditNote({number: "CN-1", customer: invoice.customer, date: invoice.date, reason: ""},
+      [{...invoice.items[0], invoiceLine: 0, qty: 1}], invoice.id);
+    note.restock = true;
+    restockCreditNote(note);
+    DB.creditNotes.push(note);
+    DB.expenses.push({id: "EX-1", date: invoice.date, description: "Ice", category: "Other", amount: 5, paymentMethod: "Cash"},
+      {id: "EX-2", date: invoice.date, description: "Rent", category: "Other", amount: 7, paymentMethod: "Bank"});
+    DB = validateDB(JSON.parse(JSON.stringify(DB)));
+    return { before, after: summarizeDay(DB, invoice.date), restocked: DB.products.find((item) => item.id === product.id).stock - stock,
+      price: invoice.items[0].price, cost: invoice.items[0].cost, saved: DB.creditNotes[0] };
+  })()`, context);
+  assert.equal(result.restocked, 1);
+  assert.equal(result.saved.restock, true);
+  assert.equal(result.saved.items[0].cost, result.cost);
+  assert.equal(result.after.expectedCash, result.before.expectedCash - 5);
+  assert.equal(result.after.profit.netSales, result.before.profit.netSales - result.price);
+  assert.equal(result.after.profit.costOfGoods, result.before.profit.costOfGoods - result.cost);
+  assert.equal(result.after.profit.netProfit, result.before.profit.netProfit - result.price + result.cost - 12);
+});

@@ -11,7 +11,10 @@ const EOD_CATEGORIES = [
   { key: "Return Sale Credit", cash: 0 },
   { key: "Purchase", cash: -1 },
   { key: "Purchase Credit", cash: 0 },
-  { key: "Return Purchase", cash: 1 }
+  { key: "Return Purchase", cash: 1 },
+  // Expenses saved before "Paid from" existed have no method and never move drawer cash.
+  { key: "Expense (cash)", cash: -1 },
+  { key: "Expense (non-cash)", cash: 0 }
 ];
 
 // Linked payments are counted on their payment date, not as cash on the invoice date.
@@ -39,13 +42,19 @@ function summarizeDay(db, date) {
     "Return Sale Credit": [...db.creditNotes.filter((c) => c.status !== "Draft" && c.date === date), ...(db.receipts || []).filter((r) => r.kind === "return" && r.paymentMethod === "Credit" && r.date === date)],
     "Purchase": txRows("Purchase"),
     "Purchase Credit": txRows("Purchase Credit"),
-    "Return Purchase": txRows("Return Purchase")
+    "Return Purchase": txRows("Return Purchase"),
+    "Expense (cash)": (db.expenses || []).filter((e) => e.date === date && e.paymentMethod === "Cash"),
+    "Expense (non-cash)": (db.expenses || []).filter((e) => e.date === date && e.paymentMethod !== "Cash")
   };
   const categories = EOD_CATEGORIES.map(({ key, cash }) => ({
     key, cash, count: rows[key].length, total: sum(rows[key])
   }));
   const expectedCash = categories.reduce((total, c) => total + c.cash * c.total, 0);
-  return { date, categories, expectedCash };
+  const financials = getFinancialSummary((recordDate) => recordDate === date, db);
+  const cents = (value) => Math.round(value * 100) / 100;
+  const profit = { netSales: cents(financials.sales), costOfGoods: cents(financials.costOfGoods),
+    expenses: cents(financials.expenses), netProfit: cents(financials.profit) };
+  return { date, categories, expectedCash, profit };
 }
 
 function eodDiscrepancy(counted, expected) {
@@ -73,6 +82,10 @@ function renderEndOfDayBody(summary, counted = "", saved = false) {
     <td class="text-right">${c.cash ? (c.cash > 0 ? "+" : "−") : "—"}</td>
     <td class="text-right">${money(c.total)}</td></tr>`).join("");
   const savedDates = (DB.dailyReports || []).slice().sort((a, b) => b.date.localeCompare(a.date));
+  const status = saved && counted !== "" ? "Settled" : "Not settled";
+  const profitRows = summary.profit ? [["Net sales", summary.profit.netSales], ["Cost of goods sold", -summary.profit.costOfGoods],
+    ["Expenses", -summary.profit.expenses]].map(([label, amount]) =>
+    `<tr><td data-i18n="${label}">${label}</td><td class="text-right">${money(amount)}</td></tr>`).join("") : "";
   return `
     <div class="form-grid eod-controls">
       <div class="field"><label for="eodDate" data-i18n="Date">Date</label><input id="eodDate" type="date" value="${escapeHTML(date)}"></div>
@@ -89,7 +102,11 @@ function renderEndOfDayBody(summary, counted = "", saved = false) {
       <div class="field"><label for="eodCounted" data-i18n="Physical cash counted">Physical cash counted</label>
         <input class="eod-controls" id="eodCounted" type="number" min="0" step=".01" value="${escapeHTML(String(counted))}" placeholder="0.00"><strong class="eod-print-only" id="eodCountedPrint">—</strong></div>
       <div class="field"><label data-i18n="Discrepancy">Discrepancy</label><strong id="eodDiscrepancy" data-i18n-live>—</strong></div>
+      <div class="field"><label data-i18n="Settlement status">Settlement status</label><strong id="eodStatus" data-i18n="${status}">${status}</strong></div>
     </div>
+    ${summary.profit ? `<div class="table-wrap"><table><thead><tr><th data-i18n="Daily financial result">Daily financial result</th><th class="text-right" data-i18n="Amount">Amount</th></tr></thead>
+      <tbody>${profitRows}</tbody>
+      <tfoot><tr><th data-i18n="Net profit (estimated)">Net profit (estimated)</th><th class="text-right" id="eodProfit">${money(summary.profit.netProfit)}</th></tr></tfoot></table></div>` : ""}
     <details class="eod-controls" style="margin-top:16px"><summary><strong data-i18n="Record purchase / return">Record purchase / return</strong></summary>
       <form id="eodTxForm" class="form-grid" data-explicit-save style="margin-top:8px">
         <div class="field"><label data-i18n="Type">Type</label><select name="type">
@@ -124,7 +141,12 @@ function openEndOfDay(date = now(), options = {}) {
   openModal("End of Day", renderEndOfDayBody(summary, counted, !!snapshot),
     `<button type="button" class="btn" id="eodSave" data-i18n="Save">Save</button><button type="button" class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button><button type="button" class="btn btn-secondary" id="eodPrint" data-i18n="Print">Print</button>`);
   const input = document.getElementById("eodCounted");
-  input.addEventListener("input", () => updateEodDiscrepancy(summary));
+  input.addEventListener("input", () => {
+    updateEodDiscrepancy(summary);
+    // An edited count is not settled until it is saved.
+    const status = document.getElementById("eodStatus");
+    if (status?.dataset) status.textContent = status.dataset.i18n = "Not settled";
+  });
   document.getElementById("eodDate").addEventListener("change", (event) => {
     if (event.target.value) openEndOfDay(event.target.value);
   });

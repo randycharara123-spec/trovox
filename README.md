@@ -166,8 +166,15 @@ substitute for a formal accounting ledger.
 
 Credit notes support editable standalone lines or lines copied from a sent or paid invoice.
 Linked notes use the original prices, discount and tax, and cannot credit more than the
-remaining invoiced quantities or value. Credit notes do not change product stock. As before,
-their full amount reduces customer balances and the dashboard's estimated sales.
+remaining invoiced quantities or value. Saving a credit note (not a draft) restocks its catalog
+products at the location they were sold from, unless **Return items to stock** is unticked.
+Restocked cost leaves cost of goods sold once the linked invoice is paid. The full amount reduces
+customer balances; estimated sales are reduced by the amount excluding tax.
+
+Expenses record whether they were **Paid from** the cash drawer or bank. End of Day subtracts
+cash-drawer expenses from expected cash, lists all expenses, shows net sales, cost of goods sold,
+expenses and estimated net profit, and marks a report **Settled** once it is saved with counted cash.
+Expenses saved before this field existed do not change drawer cash.
 
 Invoice creation supports multiple product lines, selectable USD/EUR/GBP/AED/CAD/AUD/JPY/CNY/INR/LBP/SYP currencies, and standard pricing. Line win is
 the difference between selling price and cost times quantity; win percentage is win divided

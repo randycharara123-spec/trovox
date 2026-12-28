@@ -72,14 +72,14 @@ function dashboardDetail(type) {
       ...paid.map((i)=>[i.date, i.number, i.total-(i.taxAmount||0)]),
       ...DB.receipts.filter((r)=>r.kind==="sale" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, r.amount-(r.taxAmount||0)]),
       ...DB.receipts.filter((r)=>r.kind==="return" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, (r.taxAmount||0)-r.amount]),
-      ...DB.creditNotes.filter((c)=>c.status!=="Draft" && matchesDate(c.date)).map((c)=>[c.date, c.number, -c.amount])
+      ...DB.creditNotes.filter((c)=>c.status!=="Draft" && matchesDate(c.date)).map((c)=>[c.date, c.number, -creditNoteNet(c)])
     ] },
     stock: { title: "Stock value", rows: DB.products.map((p)=>["", p.name, p.stock*p.cost]) },
     expenses: { title: "Expenses", rows: DB.expenses.filter((e)=>matchesDate(e.date)).map((e)=>[e.date, e.description, e.amount]) },
     cost: { title: "Cost of goods sold", rows: [...paid.flatMap((invoice)=>invoice.items.map((item)=>{
       const product=DB.products.find((p)=>p.id===item.productId||p.name===item.name);
       return [invoice.date, `${invoice.number} — ${item.name}`, (item.cost ?? product?.cost ?? 0)*item.qty];
-    })), ...DB.receipts.filter((r)=>(r.kind==="sale" || r.kind==="return") && r.paymentMethod!=="Credit" && matchesDate(r.date)).flatMap((receipt)=>receipt.items.map((item)=>[receipt.date, `${receipt.number} — ${item.name}`, (receipt.kind==="return" ? -1 : 1)*item.cost*item.qty]))] },
+    })), ...DB.receipts.filter((r)=>(r.kind==="sale" || r.kind==="return") && r.paymentMethod!=="Credit" && matchesDate(r.date)).flatMap((receipt)=>receipt.items.map((item)=>[receipt.date, `${receipt.number} — ${item.name}`, (receipt.kind==="return" ? -1 : 1)*item.cost*item.qty])), ...returnedCreditCosts(matchesDate).map(({note,item,amount})=>[note.date, `${note.number} — ${item.name}`, -amount])] },
     profit: { title: "Net profit (estimated)", rows: [
       ["", "Paid sales, net of credits", financials.sales],
       ["", "Cost of goods sold", -financials.costOfGoods],
