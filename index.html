@@ -6,7 +6,8 @@
   <title>Trovox</title>
 
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="css/style.css?v=light-theme-1" />
+  <script src="js/theme.js?v=theme-toggle-1"></script>
+  <link rel="stylesheet" href="css/style.css?v=theme-toggle-1" />
   <link rel="stylesheet" href="css/print.css?v=daily-reports-1" media="print" />
 </head>
 <body>
@@ -37,6 +38,9 @@
       <div class="sidebar-footer">
         <button id="endOfDayBtn" class="btn btn-sm" style="width:100%;justify-content:center;margin-bottom:8px">
           <i data-lucide="calendar-check"></i> <span data-i18n="End of Day">End of Day</span>
+        </button>
+        <button type="button" id="themeToggle" class="btn btn-secondary btn-sm" aria-pressed="false" style="width:100%;justify-content:center">
+          <i data-lucide="moon"></i> <span id="themeLabel" data-i18n="Dark Mode">Dark Mode</span>
         </button>
         <button id="logoutBtn" class="btn btn-danger btn-sm" style="width:100%;justify-content:center;margin-top:8px">
           <i data-lucide="log-out"></i> <span data-i18n="Log Out">Log Out</span>
