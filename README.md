@@ -255,8 +255,8 @@ engine and English model are downloaded on first use; the invoice image is not u
 OCR requires an internet connection for the initial download.
 Purchase invoices contain an invoice number and multiple product lines. Quantity is in
 packs, unit price is per pack, and stock increases by quantity multiplied by pack size
-in pieces. The receiving location button switches between Store and Warehouse; the date
-is at the end of the form. Each line shows its product barcode; type or scan a barcode and press Enter or
+in pieces. The receiving location is selected from Store or Warehouse, and the purchase date
+appears beside the live grand total in the footer. Each line shows its product barcode; type or scan a barcode and press Enter or
 Tab to select a uniquely matching product, or use the camera icon inside that line's barcode
 field. Unknown or ambiguous barcodes must be corrected
 before saving. Press Enter in a purchase field to add a line, and use Tab to move through
