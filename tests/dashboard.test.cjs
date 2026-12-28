@@ -78,6 +78,56 @@ test("dashboard sale and cost details include Visa and Crypto but not credit sal
   }
 });
 
+test("dashboard financial colors follow sign and keep costs and expenses red", () => {
+  const context = vm.createContext({
+    console, localStorage: { getItem() { return null; } },
+    document: { addEventListener() {}, querySelectorAll() { return []; } },
+    window: { addEventListener() {} }, location: { hash: "" }
+  });
+  const js = path.join(__dirname, "../js");
+  for (const file of ["storage.js", "app.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(js, file), "utf8"), context);
+  }
+  vm.runInContext(`
+    DB.invoices = [{date:"2025-01-01", number:"INV-SEM", customer:"Customer",
+      status:"Paid", total:21, items:[{name:"Item", qty:1, cost:12}]}];
+    DB.receipts = []; DB.creditNotes = [];
+    DB.expenses = [{date:"2025-01-01", description:"Rent", amount:8}];
+    DB.annualArchives = [{year:2024, archivedAt:"2025-01-01",
+      months:[{sales:-2, profit:3, days:[{sales:-2, profit:3}]}]}];
+    overviewMonthFilter = "2025-01";
+  `, context);
+  context.getFinancialSummary = () => ({ sales: -20, profit: -30, costOfGoods: 12, expenses: 8 });
+  context.getMonthlyPerformance = () => [
+    { sales: 40, profit: -20 }, ...Array.from({ length: 11 }, () => ({ sales: 0, profit: 0 }))
+  ];
+  const container = {
+    innerHTML: "", querySelectorAll() { return []; },
+    querySelector(selector) { return selector === "#performanceYear" ? { addEventListener() {} } : null; }
+  };
+  let modal;
+  context.openModal = (_title, body) => { modal = body; };
+  context.renderDashboard(container, 2025, "table");
+  const html = container.innerHTML;
+  assert.match(html, /data-dashboard-detail="sales"[^]*?class="card-value financial-negative">-\$20\.00/);
+  assert.match(html, /data-dashboard-detail="profit"[^]*?class="card-value financial-negative">-\$30\.00/);
+  assert.match(html, /data-dashboard-detail="cost"[^]*?class="card-value financial-negative">\$12\.00/);
+  assert.match(html, /data-dashboard-detail="stock"[^]*?class="card-value financial-positive">/);
+  assert.match(html, /data-dashboard-detail="expenses"[^]*?class="financial-negative">\$8\.00/);
+  assert.match(html, /class="text-right financial-positive">\$40\.00<\/td><td class="text-right financial-negative">-\$20\.00/);
+  assert.match(html, /INV-SEM[^]*?class="text-right financial-positive">\$21\.00/);
+  assert.match(html, /2024-01-01<\/td><td class="text-right financial-negative">-\$2\.00<\/td><td class="text-right financial-positive">\$3\.00/);
+  assert.match(html, /class="text-right ">\$0\.00/);
+  context.dashboardDetail("cost");
+  assert.match(modal, /class="text-right financial-negative">\$12\.00/);
+  context.dashboardDetail("expenses");
+  assert.match(modal, /class="text-right financial-negative">\$8\.00/);
+  context.dashboardDetail("profit");
+  assert.match(modal, /class="text-right financial-negative">-\$20\.00/);
+  assert.match(modal, /class="text-right financial-negative">-\$12\.00/);
+  assert.match(modal, /class="text-right financial-negative">-\$8\.00/);
+});
+
 test("dashboard exposes metric details without recent invoices or a low-stock panel", () => {
   let savedProfile = null;
   const context = vm.createContext({
@@ -121,7 +171,7 @@ test("dashboard exposes metric details without recent invoices or a low-stock pa
     ["sales", "profit", "cost", "stock", "expenses"]);
   assert.equal((container.innerHTML.match(/class="overview-sparkline"/g) || []).length, 3);
   assert.match(container.innerHTML, /data-dashboard-detail="sales"[^]*?data-i18n="Net Sales">Net Sales/);
-  assert.match(container.innerHTML, /data-dashboard-detail="profit"[^]*?Net profit \(estimated\)<\/span><span class="card-value positive">\$35\.00<\/span>/);
+  assert.match(container.innerHTML, /data-dashboard-detail="profit"[^]*?Net profit \(estimated\)<\/span><span class="card-value financial-positive">\$35\.00<\/span>/);
   assert.equal((container.innerHTML.match(/class="chart-month"/g) || []).length, 12);
   assert.equal((container.innerHTML.match(/class="chart-bar sales /g) || []).length, 12);
   assert.equal((container.innerHTML.match(/class="chart-bar profit /g) || []).length, 12);
@@ -174,7 +224,7 @@ test("archive years and months expand their own snapshot breakdowns", () => {
   assert.match(container.innerHTML, /class="dashboard-toolbar"[^]*id="performanceYear"[^]*data-dashboard-view="chart"/);
   assert.match(container.innerHTML, /aria-controls="archive-2020"/);
   assert.match(container.innerHTML, /aria-controls="archive-2020-month-2"/);
-  assert.match(container.innerHTML, /2020-02-29<\/td><td class="text-right">\$100\.00/);
+  assert.match(container.innerHTML, /2020-02-29<\/td><td class="text-right financial-positive">\$100\.00/);
   assert.match(container.innerHTML, /Daily figures are unavailable for this archive/);
   yearRow.click();
   assert.equal(yearRow.nextElementSibling.hidden, false);
@@ -296,7 +346,7 @@ test("monthly and archive selections filter live figures and invoices until clea
   assert.match(container.innerHTML, /Showing live records for 2024-01/);
   assert.match(container.innerHTML, /aria-expanded="true" aria-controls="month-invoices-2024-1"/);
   assert.match(container.innerHTML, /id="month-invoices-2024-1" ><td colspan="3" class="month-invoice-breakdown"[^]*JAN-INVOICE/);
-  assert.match(container.innerHTML, /data-dashboard-detail="sales"[^]*?card-value positive">\$110\.00/);
+  assert.match(container.innerHTML, /data-dashboard-detail="sales"[^]*?card-value financial-positive">\$110\.00/);
   assert.match(container.innerHTML, /JAN-INVOICE/);
   assert.doesNotMatch(container.innerHTML, /FEB-INVOICE/);
   context.dashboardDetail("expenses");
@@ -310,14 +360,14 @@ test("monthly and archive selections filter live figures and invoices until clea
 
   archiveMonth.click();
   assert.match(container.innerHTML, /Showing live records for 2024-02/);
-  assert.match(container.innerHTML, /data-dashboard-detail="sales"[^]*?card-value positive">\$200\.00/);
+  assert.match(container.innerHTML, /data-dashboard-detail="sales"[^]*?card-value financial-positive">\$200\.00/);
   assert.match(container.innerHTML, /FEB-INVOICE/);
   assert.doesNotMatch(container.innerHTML, /JAN-INVOICE/);
   assert.match(container.innerHTML, /aria-expanded="true" aria-controls="archive-2024-month-2"/);
   assert.match(container.innerHTML, /aria-expanded="true" aria-controls="archive-2024"/);
   clear.click();
   assert.doesNotMatch(container.innerHTML, /Showing live records for/);
-  assert.match(container.innerHTML, /card-value positive">\$310\.00/);
+  assert.match(container.innerHTML, /card-value financial-positive">\$310\.00/);
   month.click();
   year.change({ target: { value: "2023" } });
   assert.doesNotMatch(container.innerHTML, /Showing live records for/);
