@@ -64,7 +64,7 @@ Administrators configure the system on the **Settings** page before going live.
 
 ## Run locally
 
-All pages and dialogs use the shared light theme and blue accent; previously saved dark-mode preferences no longer change the interface. The sidebar's **Receipt Book** opens the Payment Receipt page.
+Use **Dark Mode** or **Light Mode** in the sidebar to switch the shared theme for pages and dialogs. The choice is saved in this browser; the default is light. The sidebar's **Receipt Book** opens the Payment Receipt page.
 
 The project has no build step or package installation. Serve the repository root with Python:
 
@@ -171,6 +171,7 @@ until translated.
 - `js/utilities.js` - expense tracking
 - `js/pdf.js` - printable document rendering
 - `js/enhancements.js` - export/import and shared UI helpers
+- `js/theme.js` - saved light and dark theme selection
 - `js/app.js` - navigation and dashboard
 - `js/i18n.js` and `locales/` - language selection and translation dictionaries
 - `tests/storage.test.cjs` - backup validation, inventory, and accounting tests
