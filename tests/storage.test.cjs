@@ -413,6 +413,34 @@ test("purchase invoices preserve line details, count packs as pieces, and record
   ])`, context), /supported range/);
 });
 
+test("cancelling a purchase reverses stock and end of day, and restoring reapplies it", () => {
+  const context = createContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/utilities.js"), "utf8"), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/endofday.js"), "utf8"), context);
+  vm.runInContext(`DB = validateDB(sampleDB());
+    recordPurchaseInvoice("INV-9", "2026-03-10", [
+      { productId: DB.products[0].id, quantity: 2, packSize: 5, unitPrice: 10 }
+    ], "Warehouse")`, context);
+  const id = vm.runInContext("DB.transactions[0].id", context);
+  const state = () => JSON.parse(vm.runInContext(`JSON.stringify([
+    DB.products[0].stockByLocation.Warehouse, DB.transactions[0].status,
+    summarizeDay(DB, "2026-03-10").categories.find((c) => c.key === "Purchase").total
+  ])`, context));
+  assert.deepEqual(state(), [10, "Completed", 20]);
+  context.setPurchaseStatus(id, "Cancelled");
+  assert.deepEqual(state(), [0, "Cancelled", 0]);
+  assert.throws(() => context.setPurchaseStatus(id, "Cancelled"), /already has this status/);
+  context.setPurchaseStatus(id, "Completed");
+  assert.deepEqual(state(), [10, "Completed", 20]);
+  vm.runInContext(`recordStockMovement(DB.products[0], "Stock out", 1, "2026-03-11", "Warehouse")`, context);
+  const moves = vm.runInContext("DB.stockMoves.length", context);
+  assert.throws(() => context.setPurchaseStatus(id, "Cancelled"), /Not enough "Rice 5kg" stock left at Warehouse/);
+  assert.deepEqual(state(), [9, "Completed", 20]);
+  assert.equal(vm.runInContext("DB.stockMoves.length", context), moves);
+  assert.throws(() => vm.runInContext(`validateDB({ ...DB, transactions: [{ ...DB.transactions[0], status: "Pending" }] })`, context),
+    /Invalid purchase status/);
+});
+
 test("end of day summary totals categories and expected cash", () => {
   const context = createContext();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/endofday.js"), "utf8"), context);
