@@ -66,7 +66,7 @@ function renderPurchaseList(container, addPurchase, view = { status: "All", quer
       </div></td></tr>`;
   }).join("");
   container.innerHTML = `
-    <div class="panel invoice-list"><div class="panel-header section-header document-header"><div class="section-header-actions"><button class="btn" id="addPurchaseBtn" data-i18n="Register Purchase">Register Purchase</button><h2 data-i18n="Purchases">Purchases</h2></div><label class="invoice-search"><span class="sr-only" data-i18n="Search purchases">Search purchases</span><input id="purchaseSearch" type="search" value="${escapeHTML(view.query)}" placeholder="Search purchases" data-i18n-placeholder="Search purchases"></label><span class="badge badge-blue" id="purchaseRecordCount" data-i18n="{{count}} records" data-i18n-param-count="${purchases.length}">${purchases.length} records</span></div>
+    <div class="panel invoice-list"><div class="panel-header section-header document-header"><div class="section-header-actions"><button class="btn" id="addPurchaseBtn" data-i18n="Register Purchase">Register Purchase</button><h2 data-i18n="Purchases">Purchases</h2></div>${sectionSearchMarkup("purchaseSearch", "Search purchases", escapeHTML(view.query))}<span class="badge badge-blue" id="purchaseRecordCount" data-i18n="{{count}} records" data-i18n-param-count="${purchases.length}">${purchases.length} records</span></div>
       <div class="panel-body">
         <div class="document-tabs" role="group" aria-label="Purchase status" data-i18n-aria-label="Purchase status">
           ${["All", ...PURCHASE_STATUSES].map((status) => `<button type="button" class="document-tab ${status === view.status ? "active" : ""}" aria-pressed="${status === view.status}" data-purchase-filter="${status}" data-i18n="${status}">${status}</button>`).join("")}
@@ -483,15 +483,17 @@ function renderUtilities(container, page = "expenses") {
     }).join("");
     return `<details class="expense-month"><summary><span ${month ? "" : 'data-i18n="Other dates"'}>${month ? escapeHTML(label) : "Other dates"}</span><strong>${money(amount)}</strong></summary><div class="expense-days">${daily}</div></details>`;
   }).join("");
-  container.innerHTML=`<div class="panel"><div class="panel-header section-header expense-header"><h2 data-i18n="Expense records">Expense records</h2><div class="expense-header-actions">
+  container.innerHTML=`<div class="panel"><div class="panel-header section-header expense-header"><h2 data-i18n="Expense records">Expense records</h2>${sectionSearchMarkup("expenseSearch", "Search expenses")}<div class="expense-header-actions">
     <button class="btn compact-action" id="addExpenseBtn" title="Add expense" data-i18n-title="Add expense"><span aria-hidden="true">+</span><span class="compact-action-label" data-i18n="Add expense">Add expense</span></button>
     <input id="importDBFile" type="file" accept=".json,application/json" class="hidden">
     <button type="button" class="btn btn-secondary btn-icon" id="importDBBtn" aria-label="Import backup" data-i18n-aria-label="Import backup" title="Import backup" data-i18n-title="Import backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"></path></svg></button>
     <button type="button" class="btn btn-secondary btn-icon" id="exportFullBackupBtn" aria-label="Export backup" data-i18n-aria-label="Export backup" title="Export backup" data-i18n-title="Export backup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-4 4 4-4 4 4M4 17v3h16v-3"></path></svg></button>
   </div></div><div class="panel-body">
       <div class="expense-groups">${expenseGroups || '<p class="empty" data-i18n="No expenses yet">No expenses yet</p>'}</div>
+      <p id="expenseNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p>
       <div class="card"><div class="card-label" data-i18n="Total expenses">Total expenses</div><div class="card-value negative">${money(total)}</div></div>
   </div></div>`;
+  bindSectionSearch(document.getElementById("expenseSearch"), container.querySelectorAll?.(".expense-groups tbody tr") || [], document.getElementById("expenseNoMatches"));
   document.getElementById("exportFullBackupBtn").addEventListener("click", exportDB);
   document.getElementById("importDBBtn").addEventListener("click", () => document.getElementById("importDBFile").click());
   document.getElementById("importDBFile").addEventListener("change", (event) => {

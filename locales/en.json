@@ -762,5 +762,13 @@
   "Tax rule removed": "Tax rule removed",
   "Tax rule added": "Tax rule added",
   "Card terminal": "Card terminal",
-  "Opening balance": "Opening balance"
+  "Opening balance": "Opening balance",
+  "Search expenses": "Search expenses",
+  "Search credit notes": "Search credit notes",
+  "Search quotations": "Search quotations",
+  "Search stock levels": "Search stock levels",
+  "Search movements": "Search movements",
+  "Search cash sales": "Search cash sales",
+  "Search receipts": "Search receipts",
+  "No matching records": "No matching records"
 }

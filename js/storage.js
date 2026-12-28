@@ -877,6 +877,32 @@ function formatDate(value) {
   if (!value) return "";
   return new Date(`${value}T00:00:00`).toLocaleDateString("en-US");
 }
+// Search bar shared by every section header. Labels are fixed app strings; value must already be escaped.
+function sectionSearchMarkup(id, label, value = "") {
+  return `<div class="section-search search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="${id}" type="search" autocomplete="off" value="${value}" placeholder="${label}" data-i18n-placeholder="${label}" aria-label="${label}" data-i18n-aria-label="${label}"></div>`;
+}
+// Filters table rows by their visible data, ignoring action cells and empty-state rows.
+function bindSectionSearch(input, rows, noMatches) {
+  input?.addEventListener("input", () => {
+    const term = input.value.trim().toLowerCase();
+    const groups = new Set();
+    let total = 0, visible = 0;
+    rows.forEach((row) => {
+      if (row.querySelector(".empty")) return;
+      const text = [...row.cells].filter((cell) => !cell.querySelector("button, a")).map((cell) => cell.textContent).join(" ");
+      row.hidden = !text.toLowerCase().includes(term);
+      total += 1;
+      if (!row.hidden) visible += 1;
+      for (let group = row.closest("details"); group; group = group.parentElement.closest("details")) groups.add(group);
+    });
+    groups.forEach((group) => {
+      group.hidden = !group.querySelector("tbody tr:not([hidden])");
+      if (term && !group.open) { group.open = true; group.dataset.searchOpened = "true"; }
+      if (!term && group.dataset.searchOpened) { group.open = false; delete group.dataset.searchOpened; }
+    });
+    if (noMatches) noMatches.hidden = !total || visible > 0;
+  });
+}
 function isClearedPayment(receipt) {
   return !receipt.transferStatus || receipt.transferStatus === "Cleared";
 }

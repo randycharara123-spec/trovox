@@ -272,7 +272,7 @@ test("product and account actions align with their search bars and open existing
     if (render === "renderPurchases") {
       assert.match(container.innerHTML, /<div class="section-header-actions"><button class="btn" id="addPurchaseBtn" data-i18n="Register Purchase">Register Purchase<\/button>/);
     } else if (render === "renderUtilities") {
-      const header = container.innerHTML.match(/<div class="panel-header section-header expense-header">[\s\S]*?<\/div>/);
+      const header = container.innerHTML.match(/<div class="panel-header section-header expense-header">[\s\S]*?id="expenseSearch"[\s\S]*?class="expense-header-actions">[\s\S]*?<\/div>/);
       assert.ok(header, heading);
       assert.match(header[0], new RegExp(`id="${id}"`));
       assert.doesNotMatch(header[0], /id="scanInvoiceBtn"/);

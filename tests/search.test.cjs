@@ -24,6 +24,30 @@ test("product search matches barcode as well as text without losing leading zero
   assert.match(context.productRows("not found"), /No products found/);
 });
 
+test("section search ignores action cells and empty rows, and opens matching expense groups", () => {
+  const context = contextFor("products.js");
+  const group = { open: false, dataset: {}, parentElement: { closest: () => null }, querySelector: () => rows.slice(0, 2).some((row) => !row.hidden) };
+  const cell = (textContent, action = false) => ({ textContent, querySelector: () => action ? {} : null });
+  const row = (...cells) => ({ cells, hidden: false, querySelector: () => null, closest: () => group });
+  const rows = [row(cell("Rent"), cell("Print", true)), row(cell("Fuel"), cell("Print", true))];
+  const empty = { hidden: false, querySelector: () => ({}) };
+  const input = { value: "", addEventListener(type, handler) { this[type] = handler; } };
+  const noMatches = { hidden: true };
+  context.bindSectionSearch(input, [...rows, empty], noMatches);
+  const search = (value) => { input.value = value; input.input(); };
+  search(" RENT ");
+  assert.deepEqual(rows.map((item) => item.hidden), [false, true]);
+  assert.equal(group.open, true);
+  search("print");
+  assert.equal(group.hidden, true);
+  assert.equal(noMatches.hidden, false);
+  assert.equal(empty.hidden, false);
+  search("");
+  assert.deepEqual(rows.map((item) => item.hidden), [false, false]);
+  assert.equal(group.open, false);
+  assert.equal(noMatches.hidden, true);
+});
+
 test("account search filters names and retains row action handlers", () => {
   const context = contextFor("accounts.js");
   const button = { addEventListener() {} };
@@ -40,7 +64,7 @@ test("account search filters names and retains row action handlers", () => {
     querySelectorAll(selector) { return selector === "[data-customer-name]" ? rows : []; }
   };
   context.renderAccounts(container);
-  assert.match(container.innerHTML, /<div class="search-field"><svg class="search-icon"[^>]*aria-hidden="true"[^>]*><use href="resource-icons.svg#search"><\/use><\/svg><input id="customerSearch"[^>]*aria-label="Search customer name"/);
+  assert.match(container.innerHTML, /<div class="section-search search-field"><svg class="search-icon"[^>]*aria-hidden="true"[^>]*><use href="resource-icons.svg#search"><\/use><\/svg><input id="customerSearch"[^>]*aria-label="Search customer name"/);
   for (const [action, icon] of [["edit", "edit"], ["delete", "delete"]]) {
     assert.match(container.innerHTML, new RegExp(`<button[^>]*data-${action}-customer="[^"]+"[^>]*aria-label="${action === "edit" ? "Edit" : "Delete"}"[^>]*><svg[^>]*aria-hidden="true"[^>]*><use href="resource-icons.svg#${icon}"></use></svg></button>`));
   }
