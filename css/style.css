@@ -284,6 +284,21 @@ button, input, select, textarea { font: inherit; }
 .purchase-grand-total { display: flex; align-items: baseline; gap: 12px; min-height: 62px; box-sizing: border-box; padding: 12px 16px; background: #161B22; border: 1px solid #30363D; border-radius: 12px; }
 .purchase-grand-total span { color: #8B949E; font-size: 12px; }
 .purchase-grand-total output { color: #26A69A; font-size: 20px; font-weight: 800; }
+.purchase-tax { width: 90px; }
+.purchase-tax input { min-height: 44px; }
+.settings-page { display: grid; gap: 16px; }
+.settings-page form, .settings-page .table-wrap { margin-block: 12px; }
+.settings-page .settings-methods { display: flex; flex-flow: row wrap; gap: 16px; }
+.settings-methods label { display: flex; align-items: center; gap: 6px; }
+.settings-methods input { width: auto; }
+.settings-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.settings-table input { min-width: 72px; max-width: 160px; }
+@media screen and (max-width: 760px) {
+  .table-wrap > table.settings-table { min-width: 0; }
+  .settings-table th, .settings-table td { padding-inline: 4px; overflow-wrap: break-word; }
+  .settings-table input { min-width: 56px; width: 100%; }
+  .purchase-tax { width: 100%; }
+}
 .compact-action { flex: 0 0 auto; white-space: nowrap; }
 .panel-body { padding: 16px; }
 .table-wrap { overflow-x: auto; }

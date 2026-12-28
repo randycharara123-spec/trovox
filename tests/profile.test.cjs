@@ -137,6 +137,7 @@ test("saves all profile fields and photo and reloads them", () => {
 test("shows the signed-in role and offers removal only for eligible account rows", () => {
   const app = setup({ name: "Owner" });
   app.context.AUTH_ROLE = "admin";
+  app.context.ROLE_LABELS = { admin: "Administrator", cashier: "Cashier", warehouse: "Warehouse Keeper" };
   app.context.AUTH_ACCOUNT_ID = "staff:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
   app.saved.set("smart-stock-profile:staff:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", JSON.stringify({ name: "Owner" }));
   app.context.accountDirectory = () => [

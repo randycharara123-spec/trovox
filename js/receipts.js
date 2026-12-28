@@ -111,7 +111,7 @@ function setupCryptoPayment(amountDue) {
   function selectNetwork() {
     const previous = mode === "return" ? null : DB.receipts.slice().reverse().find((receipt) =>
       receipt.kind === "sale" && receipt.cryptoAddress && receipt.cryptoNetwork === label());
-    address.value = previous?.cryptoAddress || "";
+    address.value = (mode !== "return" && walletAddress(currency(), network.value)) || previous?.cryptoAddress || "";
     showQR();
   }
   function selectAsset() {
@@ -191,13 +191,13 @@ function renderReceipts(container) {
             <label class="sr-only" for="receiptCreatedAt" data-i18n="Created at (UTC)">Created at (UTC)</label><input id="receiptCreatedAt" type="text" placeholder="Recorded on save" data-i18n-placeholder="Recorded on save" readonly></details>
           <dl class="pos-totals">
             <div><dt data-i18n="Subtotal">Subtotal</dt><dd id="receiptSubtotal"></dd></div>
-            <div><dt><label for="receiptTaxRate" data-i18n="Tax rate (%)">Tax rate (%)</label> <input id="receiptTaxRate" type="number" min="0" max="100" step=".01" value="0" inputmode="decimal"></dt><dd id="receiptTax"></dd></div>
+            <div><dt><label for="receiptTaxRate" data-i18n="Tax rate (%)">Tax rate (%)</label> <input id="receiptTaxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" inputmode="decimal"></dt><dd id="receiptTax"></dd></div>
             <div class="pos-total"><dt data-i18n="Total">Total</dt><dd id="receiptTotal" aria-live="polite"></dd></div>
           </dl>
           <fieldset class="pos-payment"><legend class="sr-only" data-i18n="Payment method">Payment method</legend><div id="receiptPaymentMethods" class="pos-payment-options">
-            ${["Cash", "Visa", "Crypto"].map((method) => `<label><input type="radio" name="paymentMethod" value="${method}" ${method === "Cash" ? "checked" : ""} required><span data-i18n="${method}">${method}</span></label>`).join("")}
+            ${["Cash", "Visa", "Crypto"].filter(paymentEnabled).map((method) => `<label><input type="radio" name="paymentMethod" value="${method}" ${method === "Cash" ? "checked" : ""} required><span data-i18n="${method}">${method}</span></label>`).join("")}
           </div></fieldset>
-          <div class="field" id="receiptVisaDetails" hidden><label for="receiptCardLast4" data-i18n="Card last 4 digits (optional)">Card last 4 digits (optional)</label><input id="receiptCardLast4" name="cardLast4" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled>
+          <div class="field" id="receiptVisaDetails" hidden><label for="receiptCardLast4" data-i18n="Card last 4 digits (optional)">Card last 4 digits (optional)</label><input id="receiptCardLast4" name="cardLast4" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" disabled>${paymentSettings().terminal ? `<p class="muted pos-note"><span data-i18n="Card terminal">Card terminal</span>: ${escapeHTML(paymentSettings().terminal)}</p>` : ""}
             <span class="muted" data-i18n="Do not enter a full card number or security code.">Do not enter a full card number or security code.</span></div>
           <div id="receiptCryptoDetails" class="pos-crypto" hidden>
             <div class="pos-crypto-selects">
@@ -226,7 +226,7 @@ function renderReceipts(container) {
             <div class="field"><label for="paymentDate" data-i18n="Date">Date</label><input id="paymentDate" name="date" type="date" value="${now()}" required></div>
             <div class="field"><label for="paymentCustomer" data-i18n="Customer">Customer</label><select id="paymentCustomer" name="customer" required><option value="" data-i18n="Select customer">Select customer</option>${DB.customers.map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}</option>`).join("")}</select></div>
             <div class="field"><label for="paymentAmount" data-i18n="Amount paid (USD)">Amount paid (USD)</label><input id="paymentAmount" name="amount" type="number" min=".01" step=".01" required></div>
-            <div class="field"><label for="paymentMethod" data-i18n="Payment method">Payment method</label><select id="paymentMethod" name="paymentMethod" required><option value="Cash" data-i18n="Cash">Cash</option><option value="Card" data-i18n="Card">Card</option><option value="Bank transfer" data-i18n="Bank transfer">Bank transfer</option><option value="Other" data-i18n="Other">Other</option></select></div>
+            <div class="field"><label for="paymentMethod" data-i18n="Payment method">Payment method</label><select id="paymentMethod" name="paymentMethod" required>${["Cash", "Card", "Bank transfer", "Other"].filter(paymentEnabled).map((entry) => `<option value="${entry}" data-i18n="${entry}">${entry}</option>`).join("")}</select></div>
             <div class="field full"><label for="paymentSignature" data-i18n="Signature (typed name)">Signature (typed name)</label><input id="paymentSignature" name="signature" required></div>
             </div><div class="account-payment-actions"><button class="btn btn-secondary" type="submit" value="save" data-i18n="Save receipt">Save receipt</button><button class="btn" type="submit" value="print" data-i18n="Save and print / PDF">Save and print / PDF</button></div>
           </form>

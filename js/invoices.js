@@ -269,7 +269,7 @@ function editInvoice(id = "") {
         <div class="document-summary">
             <div class="field"><label data-i18n="Items Total">Items Total</label><strong id="invoiceItemsTotal"></strong></div>
             <div class="field"><label for="invoiceDiscount" data-i18n="Discount (%)">Discount (%)</label><input id="invoiceDiscount" name="discountRate" type="number" min="0" max="100" step=".01" value="0" required><span id="invoiceDiscountAmount"></span></div>
-            <div class="field"><label for="invoiceTax" data-i18n="Tax (%)">Tax (%)</label><input id="invoiceTax" name="taxRate" type="number" min="0" max="100" step=".01" value="0" required><span id="invoiceTaxAmount"></span></div>
+            <div class="field"><label for="invoiceTax" data-i18n="Tax (%)">Tax (%)</label><input id="invoiceTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" required><span id="invoiceTaxAmount"></span></div>
             <div class="field"><label data-i18n="Invoice total">Invoice total</label><strong id="invoiceTotal"></strong></div>
         </div>
         <p class="muted" data-i18n="Discount is applied first; tax is calculated on the discounted total.">Discount is applied first; tax is calculated on the discounted total.</p>

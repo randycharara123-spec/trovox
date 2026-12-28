@@ -196,7 +196,7 @@ function updateTransferStatus(id, status) {
 
 function paymentSignatureDefault() {
   if (typeof AUTH_USERNAME === "undefined" || !AUTH_USERNAME) return "";
-  return `${AUTH_USERNAME} — ${AUTH_ROLE === "admin" ? "Admin" : "Warehouse Keeper"}`;
+  return `${AUTH_USERNAME} — ${{ admin: "Admin", cashier: "Cashier" }[AUTH_ROLE] || "Warehouse Keeper"}`;
 }
 
 function paymentMethodPanels() {
@@ -225,7 +225,7 @@ function paymentMethodPanels() {
       <div class="pr-toggle" role="radiogroup" aria-label="Card type" data-i18n-aria-label="Card type">
         ${["Credit", "Debit"].map((type) => `<label><input type="radio" name="cardType" value="${type}" ${type === "Credit" ? "checked" : ""}><span data-i18n="${type}">${type}</span></label>`).join("")}
       </div>
-      ${field("paymentAuthReference", "Authorization / terminal ref", `<input id="paymentAuthReference" name="authReference" maxlength="100" autocomplete="off" placeholder="Authorization / Terminal Ref # (optional)" data-i18n-placeholder="Authorization / Terminal Ref # (optional)">`)}
+      ${field("paymentAuthReference", "Authorization / terminal ref", `<input id="paymentAuthReference" name="authReference" maxlength="100" autocomplete="off" value="${escapeHTML(paymentSettings().terminal)}" placeholder="Authorization / Terminal Ref # (optional)" data-i18n-placeholder="Authorization / Terminal Ref # (optional)">`)}
       <p class="pr-hint" data-i18n="Only the last 4 digits are saved. Expiry and CVC are never stored, and no card is charged.">Only the last 4 digits are saved. Expiry and CVC are never stored, and no card is charged.</p>
     </fieldset>
     <fieldset id="paymentCryptoFields" class="pr-panel" hidden disabled><legend data-i18n="Crypto Payment">Crypto Payment</legend>
@@ -248,8 +248,8 @@ function paymentMethodPanels() {
     <fieldset id="paymentBankFields" class="pr-panel" hidden disabled><legend data-i18n="Bank Transfer">Bank Transfer</legend>
       <div class="pr-grid">
         ${field("paymentTransferRail", "Transfer rail", `<select id="paymentTransferRail" name="transferRail">${TRANSFER_RAILS.map((rail) => `<option value="${rail}" data-i18n="${rail}">${rail}</option>`).join("")}</select>`)}
-        ${field("paymentBankName", "Bank name", `<input id="paymentBankName" name="bankName" maxlength="100">`)}
-        ${field("paymentBankAccount", "Account / IBAN / Routing", `<input id="paymentBankAccount" name="bankAccount" maxlength="100" autocomplete="off">`)}
+        ${field("paymentBankName", "Bank name", `<input id="paymentBankName" name="bankName" maxlength="100" value="${escapeHTML(paymentSettings().bankName)}">`)}
+        ${field("paymentBankAccount", "Account / IBAN / Routing", `<input id="paymentBankAccount" name="bankAccount" maxlength="100" autocomplete="off" value="${escapeHTML(paymentSettings().bankAccount)}">`)}
         ${field("paymentBankReference", "Wire / transfer reference number", `<input id="paymentBankReference" name="bankReference" maxlength="100">`)}
         ${field("paymentSettlementDate", "Value / settlement date", `<input id="paymentSettlementDate" name="settlementDate" type="date" value="${now()}">`)}
         ${field("paymentTransferStatus", "Transfer status", `<select id="paymentTransferStatus" name="transferStatus">${TRANSFER_STATUSES.map((status) => `<option value="${status}" data-i18n="${status}">${status}</option>`).join("")}</select>`)}
@@ -306,7 +306,9 @@ function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) 
   const setNetworks = () => {
     network.innerHTML = CRYPTO_NETWORKS[asset].map((name) => `<option value="${name}">${name}</option>`).join("");
     network.value = CRYPTO_NETWORKS[asset][0];
+    address.value = walletAddress(asset, network.value);
   };
+  network.addEventListener("change", () => { address.value = walletAddress(asset, network.value); showQR(!qr.hidden); });
   const copy = async (input) => {
     if (!input.value.trim()) return;
     try {
@@ -394,7 +396,7 @@ function renderPaymentReceipts(container) {
         <div id="paymentFoundInvoice" class="pr-found" hidden><span data-i18n="Invoice found">Invoice found</span><strong id="paymentFoundInvoiceDetails"></strong></div>
       </section>
       <div class="pr-tabs" role="radiogroup" aria-label="Payment method" data-i18n-aria-label="Payment method">
-        ${PAYMENT_METHODS.map(([value, label]) => `<label><input type="radio" name="paymentMethod" value="${value}" ${value === "Cash" ? "checked" : ""} required><span data-i18n="${label}">${label}</span></label>`).join("")}
+        ${PAYMENT_METHODS.filter(([value]) => paymentEnabled(value)).map(([value, label]) => `<label><input type="radio" name="paymentMethod" value="${value}" ${value === "Cash" ? "checked" : ""} required><span data-i18n="${label}">${label}</span></label>`).join("")}
       </div>
       <section class="pr-card">${paymentMethodPanels()}</section>
       <section class="pr-card pr-footer">

@@ -122,7 +122,7 @@ test("every sidebar link is a hash route so opening it never requests a missing 
   const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
   const nav = html.match(/<nav class="nav">[\s\S]*?<\/nav>/)[0];
   const links = [...nav.matchAll(/<a href="([^"]*)" data-tab="([^"]+)"/g)];
-  assert.equal(links.length, 10);
+  assert.equal(links.length, 11);
   for (const [, href, tab] of links) assert.equal(href, `#${tab}`);
 });
 
@@ -154,7 +154,7 @@ test("Product catalogue and Warehouse are sidebar links alongside the Sales menu
   assert.match(nav, /<a href="#purchases" data-tab="purchases"[^>]*>[\s\S]*?data-i18n="Purchases">Purchases<\/span><\/a>\s*<a href="#products" data-tab="products"[^>]*>[\s\S]*?data-i18n="Product catalogue">Product catalogue<\/span><\/a>\s*<a href="#warehouse" data-tab="warehouse"/);
   const topLevelTabs = [...nav.replace(menu, '<a data-tab="sales"></a>').matchAll(/data-tab="([^"]+)"/g)]
     .map(([, tab]) => tab);
-  assert.deepEqual(topLevelTabs, ["dashboard", "accounts", "sales", "purchases", "products", "warehouse", "Expenses"]);
+  assert.deepEqual(topLevelTabs, ["dashboard", "accounts", "sales", "purchases", "products", "warehouse", "Expenses", "settings"]);
   assert.doesNotMatch(nav, /data-tab="profile"/);
   assert.doesNotMatch(menu, /<details[\s\S]*?<details/);
   assert.match(menu, /<summary[^>]*><span class="sales-expand-icon" aria-hidden="true"><\/span><svg class="nav-icon"[^>]*aria-hidden="true">[\s\S]*?<\/svg><span data-i18n="Sales">Sales<\/span><\/summary>/);
@@ -409,7 +409,7 @@ test("unauthenticated navigation does not render private application pages", () 
     const rendered = [];
     const render = () => { throw new Error("Restricted page rendered"); };
     const context = vm.createContext({
-      AUTHENTICATED: true, isWarehouseKeeper: () => true,
+      AUTHENTICATED: true, isWarehouseKeeper: () => true, allowedTabs: () => ["warehouse", "products", "profile"],
       document: { querySelectorAll: () => links, getElementById: (id) => elements[id], addEventListener() {} },
       window: { addEventListener() {} }, location: { hash: "" },
       renderProducts: () => rendered.push("products"), renderWarehouse: () => rendered.push("warehouse"),

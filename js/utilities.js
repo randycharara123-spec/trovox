@@ -188,6 +188,8 @@ function renderUtilities(container, page = "expenses") {
       <div class="purchase-footer-summary">
         <div class="field purchase-date"><label for="purchaseDate" data-i18n="Purchase date">Purchase date</label>
           <div class="purchase-control purchase-date-control"><span aria-hidden="true">▣</span><input id="purchaseDate" name="date" type="date" value="${initialDate}" required></div></div>
+        <div class="field purchase-tax"><label for="purchaseTax" data-i18n="Tax (%)">Tax (%)</label>
+          <input id="purchaseTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("purchase")}" required></div>
         <div class="purchase-grand-total"><span data-i18n="Total">Total</span><output id="purchaseTotal" aria-live="polite">$0.00</output></div>
       </div>
     </form>`, `<button class="btn" id="savePurchaseBtn" data-i18n="Save">Save</button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
@@ -247,6 +249,7 @@ function renderUtilities(container, page = "expenses") {
     const items = document.getElementById("purchaseItems");
     let scanRow, scannerReady = false;
     const totalOutput = document.getElementById("purchaseTotal");
+    const taxInput = document.getElementById("purchaseTax");
     const updateTotal = () => {
       let totalCents = 0;
       let valid = true;
@@ -268,8 +271,10 @@ function renderUtilities(container, page = "expenses") {
         if (!rowValid || !Number.isSafeInteger(totalCents + cents)) valid = false;
         else totalCents += cents;
       });
-      totalOutput.textContent = valid ? money(totalCents / 100) : "—";
+      const rate = Number(taxInput.value) || 0;
+      totalOutput.textContent = valid ? money((totalCents + Math.round(totalCents * rate / 100)) / 100) : "—";
     };
+    taxInput.addEventListener("input", updateTotal);
     const selectProduct = (row, product) => {
       const selected = row.querySelector('[name="productId"]');
       const barcode = row.querySelector('[name="barcode"]');
@@ -436,7 +441,7 @@ function renderUtilities(container, page = "expenses") {
       };
       const previous = JSON.parse(JSON.stringify(DB));
       try {
-        recordPurchaseInvoice(data.invoiceNumber, data.date, lines, data.location, data.vendor);
+        recordPurchaseInvoice(data.invoiceNumber, data.date, lines, data.location, data.vendor, Number(data.taxRate) || 0);
         saveDB();
       } catch (error) {
         DB = previous;
@@ -595,7 +600,8 @@ function purchaseLineHTML() {
   </tr>`;
 }
 
-function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", vendor = "") {
+function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", vendor = "", rate = 0) {
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new Error("Tax rate must be between 0 and 100.");
   if (!invoiceNumber || !invoiceNumber.trim()) throw new Error("Invoice number is required.");
   if (!date) throw new Error("Date is required.");
   if (!PRODUCT_LOCATIONS.includes(location)) throw new Error("Choose a valid receiving location.");
@@ -625,7 +631,9 @@ function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", v
   for (const [productId, quantity] of stockByProduct) {
     recordStockMovement(DB.products.find((product) => product.id === productId), "Purchase", quantity, date, location);
   }
-  DB.transactions.push({ id: uid("TX"), date, type: "Purchase", amount: totalCents / 100,
+  const taxCents = Math.round(totalCents * rate / 100);
+  DB.transactions.push({ id: uid("TX"), date, type: "Purchase", amount: (totalCents + taxCents) / 100,
+    ...(rate ? { taxRate: rate, taxAmount: taxCents / 100 } : {}),
     note: "", invoiceNumber: invoiceNumber.trim(), vendor: vendor.trim(), location, items, status: "Completed" });
 }
 
