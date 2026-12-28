@@ -415,8 +415,8 @@ function renderPaymentReceipts(container) {
         </div>
       </section>
     </form>
-    <section class="pr-card pr-history"><h3 data-i18n="Payment Receipt History">Payment Receipt History</h3>
-      <div class="table-wrap"><table><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Invoice">Invoice</th><th data-i18n="Customer">Customer</th><th data-i18n="Amount paid">Amount paid</th><th data-i18n="Balance due">Balance due</th><th data-i18n="Actions">Actions</th></tr></thead><tbody>
+    <section class="pr-card pr-history"><div class="pr-history-header"><h3 data-i18n="Payment Receipt History">Payment Receipt History</h3>${sectionSearchMarkup("paymentHistorySearch", "Search receipts")}</div>
+      <div class="table-wrap"><table id="paymentHistoryTable"><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Invoice">Invoice</th><th data-i18n="Customer">Customer</th><th data-i18n="Amount paid">Amount paid</th><th data-i18n="Balance due">Balance due</th><th data-i18n="Actions">Actions</th></tr></thead><tbody>
       ${receipts.map((receipt) => {
         const text = formatPaymentReceipt(receipt);
         const customer = DB.customers.find((entry) => entry.name.trim().toLowerCase() === receipt.customer.trim().toLowerCase());
@@ -430,9 +430,10 @@ function renderPaymentReceipts(container) {
           ${receipt.attachment && validReceiptAttachment(receipt.attachment) ? `<a class="btn btn-secondary btn-sm" href="${escapeHTML(receipt.attachment)}" download="receipt-attachment" data-i18n="Download attachment">Download attachment</a>` : ""}
           <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(text)}" data-i18n="WhatsApp">WhatsApp</a>
           <a class="btn btn-secondary btn-sm" href="mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Receipt ${receipt.number}`)}&amp;body=${encodeURIComponent(text)}" data-i18n="Email">Email</a></div></td></tr>`;
-      }).join("") || `<tr><td colspan="7" class="empty" data-i18n="No payment receipts yet">No payment receipts yet</td></tr>`}</tbody></table></div>
+      }).join("") || `<tr><td colspan="7" class="empty" data-i18n="No payment receipts yet">No payment receipts yet</td></tr>`}</tbody></table></div><p id="paymentHistoryNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p>
     </section></div><div id="paymentReceiptPrint" class="payment-receipt-print"></div>`;
 
+  bindSectionSearch(document.getElementById("paymentHistorySearch"), container.querySelectorAll?.("#paymentHistoryTable tbody tr") || [], document.getElementById("paymentHistoryNoMatches"));
   const form = document.getElementById("invoicePaymentForm");
   const select = document.getElementById("paymentInvoice");
   const search = document.getElementById("paymentInvoiceSearch");

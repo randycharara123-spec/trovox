@@ -8,17 +8,20 @@ function renderWarehouse(container) {
       <div class="card"><div class="card-label" data-i18n="Low stock items">Low stock items</div><div class="card-value ${low.length ? "negative" : ""}">${low.length}</div></div>
     </div>
     <div class="warehouse-actions"><button class="btn" id="stockMoveBtn" data-i18n="Record movement">Record movement</button></div>
-      <div class="panel"><div class="panel-header"><h2 data-i18n="Stock levels">Stock levels</h2></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Barcode">Barcode</th><th data-i18n="Product name">Product name</th><th class="text-right" data-i18n="Store">Store</th><th class="text-right" data-i18n="Warehouse">Warehouse</th><th class="text-right" data-i18n="Stock qty">Stock qty</th><th data-i18n="Status">Status</th></tr></thead><tbody>
+      <div class="panel"><div class="panel-header"><h2 data-i18n="Stock levels">Stock levels</h2>${sectionSearchMarkup("stockLevelSearch", "Search stock levels")}</div><div class="panel-body"><div class="table-wrap"><table id="stockLevelTable"><thead><tr><th data-i18n="Barcode">Barcode</th><th data-i18n="Product name">Product name</th><th class="text-right" data-i18n="Store">Store</th><th class="text-right" data-i18n="Warehouse">Warehouse</th><th class="text-right" data-i18n="Stock qty">Stock qty</th><th data-i18n="Status">Status</th></tr></thead><tbody>
       ${DB.products.map((p)=>{const status=p.reorder===null?"Reorder level not set":p.stock<=p.reorder?"Reorder":"In stock";return `<tr><td>${escapeHTML(p.barcode || "—")}</td><td>${escapeHTML(p.name)}</td><td class="text-right">${p.stockByLocation.Store}</td><td class="text-right">${p.stockByLocation.Warehouse}</td><td class="text-right">${p.stock}</td><td><span class="badge ${status==="Reorder"?"badge-red":status==="In stock"?"badge-green":""}" data-i18n="${status}">${status}</span></td></tr>`;}).join("") || `<tr><td colspan="6" class="empty" data-i18n="No products found">No products found</td></tr>`}
-      </tbody></table></div></div></div>
-      <div class="panel"><div class="panel-header"><h2 data-i18n="Recent movements">Recent movements</h2></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Date">Date</th><th data-i18n="Product">Product</th><th data-i18n="Type">Type</th><th class="text-right" data-i18n="Qty">Qty</th></tr></thead><tbody>
+      </tbody></table></div><p id="stockLevelNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p></div></div>
+      <div class="panel"><div class="panel-header"><h2 data-i18n="Recent movements">Recent movements</h2>${sectionSearchMarkup("movementSearch", "Search movements")}</div><div class="panel-body"><div class="table-wrap"><table id="movementTable"><thead><tr><th data-i18n="Date">Date</th><th data-i18n="Product">Product</th><th data-i18n="Type">Type</th><th class="text-right" data-i18n="Qty">Qty</th></tr></thead><tbody>
       ${DB.stockMoves.slice().reverse().slice(0,10).map((m)=>{
         const lines = m.items || [m];
         return `<tr><td>${formatDate(m.date)}</td><td>${lines.map((line)=>`<div>${escapeHTML(line.product)}</div>`).join("")}</td><td><span ${["Stock in", "Stock out", "Adjustment", "Invoice", "Purchase", "Transfer"].includes(m.type) ? `data-i18n="${escapeHTML(m.type)}"` : ""}>${escapeHTML(m.type)}</span>${m.fromLocation && m.toLocation ? ` (${escapeHTML(m.fromLocation)} → ${escapeHTML(m.toLocation)})` : m.location ? ` (${escapeHTML(m.location)})` : ""}</td><td class="text-right">${lines.map((line)=>`<div>${movementChange({type:m.type,qty:line.qty})}</div>`).join("")}</td></tr>`;
       }).join("") || `<tr><td colspan="4" class="empty" data-i18n="No movements yet">No movements yet</td></tr>`}
-      </tbody></table></div></div></div>
+      </tbody></table></div><p id="movementNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p></div></div>
     `;
   document.getElementById("stockMoveBtn").addEventListener("click", showStockMove);
+  for (const name of ["stockLevel", "movement"]) {
+    bindSectionSearch(document.getElementById(`${name}Search`), container.querySelectorAll?.(`#${name}Table tbody tr`) || [], document.getElementById(`${name}NoMatches`));
+  }
 }
 function showStockMove() {
   if (!DB.products.length) {

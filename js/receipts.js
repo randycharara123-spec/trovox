@@ -232,8 +232,8 @@ function renderReceipts(container) {
           </form>
         </details>
     </div>
-    <div class="panel pos-log"><div class="panel-header"><h2 data-i18n="Cash Sales log">Cash Sales log</h2></div>
-      <div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Customer">Customer</th><th data-i18n="Payment method">Payment method</th><th class="text-right" data-i18n="Amount">Amount</th><th data-i18n="Actions">Actions</th></tr></thead>
+    <div class="panel pos-log"><div class="panel-header"><h2 data-i18n="Cash Sales log">Cash Sales log</h2>${sectionSearchMarkup("saleLogSearch", "Search cash sales")}</div>
+      <div class="panel-body"><div class="table-wrap"><table id="saleLogTable"><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Customer">Customer</th><th data-i18n="Payment method">Payment method</th><th class="text-right" data-i18n="Amount">Amount</th><th data-i18n="Actions">Actions</th></tr></thead>
         <tbody>${DB.receipts.slice().reverse().map((r) => {
           const text = formatReceipt(r);
           const customer = DB.customers.find((c) => c.id === r.customerId || c.name === r.customer);
@@ -242,9 +242,10 @@ function renderReceipts(container) {
             <td><div class="receipt-actions"><button type="button" class="btn btn-secondary btn-sm" data-print-receipt="${escapeHTML(r.id)}" data-i18n="Print">Print</button>
             <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(text)}" data-i18n="WhatsApp">WhatsApp</a>
             <a class="btn btn-secondary btn-sm" href="mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Receipt ${r.number}`)}&amp;body=${encodeURIComponent(text)}" data-i18n="Email">Email</a></div></td></tr>`;
-        }).join("") || `<tr><td colspan="6" class="empty" data-i18n="No sales or payments yet">No sales or payments yet</td></tr>`}</tbody></table></div></div>
+        }).join("") || `<tr><td colspan="6" class="empty" data-i18n="No sales or payments yet">No sales or payments yet</td></tr>`}</tbody></table></div><p id="saleLogNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p></div>
     </div><pre id="receiptPrintArea" class="receipt-print"></pre><div id="paymentReceiptPrint" class="payment-receipt-print"></div>`;
 
+  bindSectionSearch(document.getElementById("saleLogSearch"), container.querySelectorAll?.("#saleLogTable tbody tr") || [], document.getElementById("saleLogNoMatches"));
   const form = document.getElementById("receiptForm");
   const productSearch = document.getElementById("productSearch");
   const productResults = document.getElementById("receiptProductResults");
