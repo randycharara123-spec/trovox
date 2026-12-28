@@ -414,6 +414,15 @@ test("additional staff can be created, assigned a role, signed in, edited and re
   const savedPasswordHash = created.passwordHash;
   assert.notEqual(created.passwordHash, fields.password.value);
   app.context.showStaffAccountForm(created.id, () => {});
+  fields.role.value = "cashier";
+  fields.password.value = "";
+  fields.confirmPassword.value = "";
+  await button.click();
+  // A cashier sells from the shared shop data and only reaches the sales screens.
+  assert.equal(JSON.parse(app.local.get(STAFF_KEY))[0].isolatedData, false);
+  assert.equal(vm.runInContext('AUTH_ROLE = "cashier"; allowedTabs().join()', app.context), "receipt,invoices,paymentreceipts,accounts,profile");
+  vm.runInContext('AUTH_ROLE = "admin"', app.context);
+  app.context.showStaffAccountForm(created.id, () => {});
   fields.role.value = "admin";
   fields.password.value = "";
   fields.confirmPassword.value = "";

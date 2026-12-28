@@ -1,6 +1,6 @@
 const TAB_TITLES = {
   dashboard:"Overview", products:"Inventory Overview", purchases:"Purchases", warehouse:"Warehouse Overview", invoices:"Invoices", receipt:"Cash Sales", paymentreceipts:"Payment Receipt",
-  quotations:"Quotations", creditnotes:"Credit Notes", accounts:"Accounts", Expenses:"Expenses Overview", profile:"Profile"
+  quotations:"Quotations", creditnotes:"Credit Notes", accounts:"Accounts", Expenses:"Expenses Overview", profile:"Profile", settings:"Settings"
 };
 const PROFILE_KEY = "smart-stock-profile";
 const PROFILE_CHAT_KEY = "smart-stock-profile-chat";
@@ -228,7 +228,7 @@ function renderProfile(container) {
   const isAdmin=typeof AUTH_ROLE !== "undefined" && AUTH_ROLE === "admin";
   const currentId=typeof AUTH_ACCOUNT_ID === "string" && AUTH_ACCOUNT_ID || "admin";
   const displayName=profile.name||(typeof AUTH_USERNAME === "string" && AUTH_USERNAME)||"";
-  const roleLabel=typeof AUTH_ROLE !== "undefined" ? (AUTH_ROLE === "admin" ? "Administrator" : AUTH_ROLE === "warehouse" ? "Warehouse Keeper" : "") : "";
+  const roleLabel=typeof AUTH_ROLE !== "undefined" && typeof ROLE_LABELS !== "undefined" ? ROLE_LABELS[AUTH_ROLE] || "" : "";
   container.innerHTML=`
     <div class="panel profile-panel"><div class="panel-body">
       <div class="profile-page-header">
@@ -295,7 +295,7 @@ function renderProfile(container) {
     document.getElementById("staffAccountList").innerHTML=accounts.map((entry)=>{
       const staffId=entry.id.startsWith("staff:") ? entry.id.slice(6) : "";
       const nameId=`staff-name-${staffId || entry.id}`;
-      const label=entry.role === "admin" ? "Administrator" : "Warehouse Keeper";
+      const label=ROLE_LABELS[entry.role];
       const remove=entry.id !== "admin" && entry.id !== currentId
         ? `<button type="button" class="btn btn-secondary btn-sm btn-icon" ${staffId ? `data-remove-staff="${staffId}"` : 'data-remove-warehouse'} aria-label="Remove" data-i18n-aria-label="Remove" aria-describedby="${nameId}" title="Remove" data-i18n-title="Remove"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 10v6M14 10v6"></path></svg></button>` : "";
       return `<div class="profile-account-row"><span><strong id="${nameId}">${escapeHTML(entry.username)}</strong><span class="profile-role-badge ${entry.role === "admin" ? "profile-role-admin" : "profile-role-warehouse"}" data-i18n="${label}">${label}</span></span><span>${staffId ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-staff="${staffId}" data-i18n="Edit">Edit</button>` : ""}${remove}</span></div>`;
@@ -447,15 +447,18 @@ function initProfileChat() {
 }
 function navigate(tab) {
   if (!AUTHENTICATED) return;
-  const warehouseOnly=typeof isWarehouseKeeper === "function" && isWarehouseKeeper();
-  const selected=warehouseOnly && !["warehouse","products","profile"].includes(tab) ? "warehouse" : TAB_TITLES[tab]?tab:"dashboard";
+  const allowed=typeof allowedTabs === "function" ? allowedTabs() : null;
+  const selected=allowed && !allowed.includes(tab) ? allowed[0] : tab==="settings" && AUTH_ROLE!=="admin" ? "dashboard" : TAB_TITLES[tab]?tab:"dashboard";
   if (selected === "profile" && currentTab && currentTab !== "profile") profileReturnTab = currentTab;
   currentTab = selected;
-  if (warehouseOnly) {
-    document.querySelectorAll(".nav-item").forEach((item)=>{item.hidden=!["products","warehouse"].includes(item.dataset.tab);});
-    document.getElementById("salesMenu").hidden=true;
+  if (allowed) {
+    document.querySelectorAll(".nav-item").forEach((item)=>{item.hidden=!allowed.includes(item.dataset.tab);});
+    document.getElementById("salesMenu").hidden=!allowed.includes("receipt");
     document.getElementById("endOfDayBtn").hidden=true;
   }
+  document.querySelectorAll(".nav-item").forEach((item)=>{
+    if (item.dataset.tab==="settings") item.hidden=AUTH_ROLE!=="admin";
+  });
   document.getElementById("dashboardLanguage").hidden=selected!=="dashboard";
   document.getElementById("headerProfile").hidden=false;
   document.getElementById("overviewProfile")?.setAttribute("aria-expanded", String(selected === "profile"));
@@ -473,7 +476,7 @@ function navigate(tab) {
   document.getElementById("topbarActions").innerHTML="";
   if(location.hash!==`#${selected}`) location.hash=selected;
   const content=document.getElementById("content");
-  const render={dashboard:renderDashboard,products:renderProducts,purchases:renderPurchases,warehouse:renderWarehouse,invoices:renderInvoices,receipt:renderReceipts,paymentreceipts:renderPaymentReceipts,quotations:renderQuotations,creditnotes:renderCreditNotes,accounts:renderAccounts,Expenses:renderUtilities,utilities:renderUtilities,profile:renderProfile};
+  const render={dashboard:renderDashboard,products:renderProducts,purchases:renderPurchases,warehouse:renderWarehouse,invoices:renderInvoices,receipt:renderReceipts,paymentreceipts:renderPaymentReceipts,quotations:renderQuotations,creditnotes:renderCreditNotes,accounts:renderAccounts,Expenses:renderUtilities,utilities:renderUtilities,profile:renderProfile,settings:(target)=>renderSettings(target)};
   render[selected](content);
 }
 document.querySelectorAll(".nav-item").forEach((item)=>{

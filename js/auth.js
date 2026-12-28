@@ -25,6 +25,16 @@ function isWarehouseKeeper() {
   return AUTH_ROLE === "warehouse";
 }
 
+const ROLE_LABELS = { admin: "Administrator", cashier: "Cashier", warehouse: "Warehouse Keeper" };
+// The first tab is the role's landing page. Administrators are unrestricted.
+const ROLE_TABS = {
+  cashier: ["receipt", "invoices", "paymentreceipts", "accounts", "profile"],
+  warehouse: ["warehouse", "products", "profile"]
+};
+function allowedTabs() {
+  return ROLE_TABS[AUTH_ROLE] || null;
+}
+
 function bytesToHex(bytes) {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -79,7 +89,7 @@ function readStaffAccounts() {
   if (!Array.isArray(accounts) || accounts.some((account) =>
     !validAuthAccount(account) || !/^[a-f0-9]{32}$/.test(account.id) ||
     (account.isolatedData != null && typeof account.isolatedData !== "boolean") ||
-    !["admin", "warehouse"].includes(account.role)) ||
+    !["admin", "cashier", "warehouse"].includes(account.role)) ||
     new Set(accounts.map((account) => account.id)).size !== accounts.length ||
     new Set(accounts.map((account) => account.username.toLowerCase())).size !== accounts.length) {
     throw new Error("Invalid staff account data.");
@@ -432,7 +442,7 @@ function showStaffAccountForm(id, onChange) {
     <p data-i18n="This login is stored only in this browser. It restricts the interface, not access to browser data.">This login is stored only in this browser. It restricts the interface, not access to browser data.</p>
     <form id="staffAccountForm" class="form-grid" data-explicit-save>
       <div class="field"><label for="staffUsername" data-i18n="Username">Username</label><input id="staffUsername" name="username" value="${escapeHTML(account?.username || "")}" autocomplete="off" required></div>
-      <div class="field"><label for="staffRole" data-i18n="Role">Role</label><select id="staffRole" name="role" ${isCurrent ? "disabled" : ""}><option value="warehouse" data-i18n="Warehouse Keeper" ${account?.role === "warehouse" ? "selected" : ""}>Warehouse Keeper</option><option value="admin" data-i18n="Administrator" ${account?.role === "admin" ? "selected" : ""}>Administrator</option></select></div>
+      <div class="field"><label for="staffRole" data-i18n="Role">Role</label><select id="staffRole" name="role" ${isCurrent ? "disabled" : ""}>${Object.entries(ROLE_LABELS).reverse().map(([role, label]) => `<option value="${role}" data-i18n="${label}" ${account?.role === role ? "selected" : ""}>${label}</option>`).join("")}</select></div>
       <div class="field"><label for="staffPassword" data-i18n="Password">Password</label><input id="staffPassword" name="password" type="password" autocomplete="new-password" minlength="8" ${account ? "" : "required"}></div>
       <div class="field"><label for="staffPasswordConfirm" data-i18n="Confirm password">Confirm password</label><input id="staffPasswordConfirm" name="confirmPassword" type="password" autocomplete="new-password" ${account ? "" : "required"}></div>
       ${account ? '<p class="muted" data-i18n="Leave the password blank to keep it unchanged.">Leave the password blank to keep it unchanged.</p>' : ""}
@@ -445,7 +455,7 @@ function showStaffAccountForm(id, onChange) {
     const password = form.elements.password.value;
     const role = isCurrent ? account.role : form.elements.role.value;
     if (!username) { toast("Enter a username.", "error"); return; }
-    if (!["admin", "warehouse"].includes(role)) { toast("Choose a valid role.", "error"); return; }
+    if (!["admin", "cashier", "warehouse"].includes(role)) { toast("Choose a valid role.", "error"); return; }
     if ((!account || password) && password.length < 8) { toast("Password must be at least 8 characters.", "error"); return; }
     if (password !== form.elements.confirmPassword.value) { toast("Passwords do not match.", "error"); return; }
     button.disabled = true;
@@ -458,6 +468,8 @@ function showStaffAccountForm(id, onChange) {
         throw new Error("Choose a different username from existing staff.");
       }
       let updated = existing ? { ...existing, username, role } : { id: bytesToHex(crypto.getRandomValues(new Uint8Array(16))), username, role, isolatedData: true };
+      // Cashiers sell from the shop's own stock and accounts, so they never get a separate database.
+      if (role === "cashier") updated.isolatedData = false;
       if (password) {
         const salt = crypto.getRandomValues(new Uint8Array(16));
         updated = { ...updated, salt: bytesToHex(salt), passwordHash: await hashPassword(password, salt), iterations: AUTH_PASSWORD_ITERATIONS };
@@ -469,7 +481,7 @@ function showStaffAccountForm(id, onChange) {
         throw new Error("Choose a different username from existing staff.");
       }
       const next = id ? accounts.map((entry) => entry.id === id ? updated : entry) : [...accounts, updated];
-      if (existing) localStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(next));
+      if (existing || !updated.isolatedData) localStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(next));
       else saveNewStaffAccount(STAFF_ACCOUNTS_KEY, JSON.stringify(next), `staff:${updated.id}`);
       if (isCurrent) AUTH_USERNAME = username;
       closeModal();

@@ -61,7 +61,7 @@ function loadAcknowledgedNotifications() {
 }
 
 function updateNotifications() {
-  if (!notificationsInitialized || !AUTHENTICATED || isWarehouseKeeper()) return;
+  if (!notificationsInitialized || !AUTHENTICATED || (typeof allowedTabs === "function" ? allowedTabs() : isWarehouseKeeper())) return;
   if (!notificationsLoaded) acknowledgedNotificationIds = loadAcknowledgedNotifications();
   notificationsLoaded = true;
   const records = notificationRecords();

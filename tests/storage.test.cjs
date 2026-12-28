@@ -443,6 +443,39 @@ test("cancelling a purchase reverses stock and end of day, and restoring reappli
     /Invalid purchase status/);
 });
 
+test("tax defaults, opening balances and payment settings are validated and applied", () => {
+  const context = createContext();
+  for (const file of ["utilities.js", "settings.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file), "utf8"), context);
+  }
+  vm.runInContext(`DB = validateDB(sampleDB()); saveDB = () => { DB = validateDB(DB); };
+    DB.settings = validateSettings({ taxRules: [{ id: "vat", name: "VAT", rate: 11 }], purchaseTaxId: "vat",
+      payments: { disabled: ["Crypto", "Cash"] } });`, context);
+  assert.equal(context.taxRate("purchase"), 11);
+  assert.equal(context.taxRate("sales"), 0);
+  assert.equal(context.paymentEnabled("Crypto"), false);
+  assert.equal(context.paymentEnabled("Cash"), true);
+  assert.throws(() => context.validateSettings({ salesTaxId: "missing" }), /Invalid system settings/);
+
+  vm.runInContext(`recordPurchaseInvoice("TAXED", "2026-03-10",
+    [{ productId: DB.products[0].id, quantity: 2, packSize: 1, unitPrice: 10 }], "Store", "", 11);
+    DB = validateDB(DB);`, context);
+  assert.equal(vm.runInContext("DB.transactions.at(-1).amount", context), 22.2);
+  assert.throws(() => vm.runInContext("DB.transactions.at(-1).taxAmount = 1; validateDB(DB)", context), /Invalid purchase tax/);
+  vm.runInContext("DB.transactions.pop()", context);
+
+  const name = vm.runInContext("DB.customers[0].name", context);
+  const before = context.getCustomerLedger(name).remaining;
+  vm.runInContext(`saveOpeningBalances("2026-01-01",
+    [{ productId: DB.products[0].id, location: "Warehouse", quantity: 7 }],
+    [{ customerId: DB.customers[0].id, amount: 50 }])`, context);
+  assert.equal(vm.runInContext("DB.products[0].stockByLocation.Warehouse", context), 7);
+  assert.equal(context.getCustomerLedger(name).remaining, before + 50);
+  assert.equal(context.getCustomerLedger(name).entries[0].type, "Opening balance");
+  vm.runInContext('DB.settings.liveDate = "2026-01-02"', context);
+  assert.throws(() => context.saveOpeningBalances("2026-01-03", [], []), /locked/);
+});
+
 test("end of day summary totals categories and expected cash", () => {
   const context = createContext();
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/endofday.js"), "utf8"), context);

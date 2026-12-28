@@ -94,6 +94,42 @@ function loadDB() {
     return sampleDB();
   }
 }
+const OPTIONAL_PAYMENT_METHODS = ["Card", "Crypto", "Bank transfer"];
+function validateSettings(value) {
+  const fail = () => { throw new Error("Invalid system settings."); };
+  const string = (entry) => typeof (entry ?? "") === "string" && (entry ?? "").length <= 200 ? (entry ?? "").trim() : fail();
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail();
+  const payments = value.payments || {};
+  if (!Array.isArray(value.taxRules || []) || !Array.isArray(payments.disabled || [])) fail();
+  const taxRules = (value.taxRules || []).map((rule) => {
+    const id = string(rule?.id), name = string(rule?.name);
+    if (!id || !name || !Number.isFinite(rule.rate) || rule.rate < 0 || rule.rate > 100) fail();
+    return { id, name, rate: rule.rate };
+  });
+  const ruleId = (id) => !id ? "" : taxRules.some((rule) => rule.id === id) ? id : fail();
+  return {
+    taxRules, salesTaxId: ruleId(value.salesTaxId), purchaseTaxId: ruleId(value.purchaseTaxId),
+    payments: {
+      disabled: (payments.disabled || []).filter((method) => OPTIONAL_PAYMENT_METHODS.includes(method)),
+      terminal: string(payments.terminal), bankName: string(payments.bankName), bankAccount: string(payments.bankAccount),
+      wallets: Object.fromEntries(Object.entries(payments.wallets || {}).map(([key, address]) => [key, string(address)]))
+    },
+    liveDate: string(value.liveDate)
+  };
+}
+function taxRate(kind, db = DB) {
+  const settings = db.settings;
+  return settings?.taxRules.find((rule) => rule.id === settings[`${kind}TaxId`])?.rate || 0;
+}
+function paymentSettings(db = DB) {
+  return db.settings?.payments || { disabled: [], terminal: "", bankName: "", bankAccount: "", wallets: {} };
+}
+function paymentEnabled(method) {
+  return !paymentSettings().disabled.includes(method === "Visa" ? "Card" : method);
+}
+function walletAddress(asset, network) {
+  return paymentSettings().wallets[`${asset}|${network}`] || "";
+}
 function validateDB(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Backup must contain a database object.");
@@ -459,7 +495,9 @@ function validateDB(value) {
         id: text(c, "id"), name: text(c, "name"), email: text(c, "email", false), location: text(c, "location", false),
         phone: text(c, "phone", false), balance: number(c, "balance", { required: false }),
         customerType, creditLimit, commercialBroadcast, financialNumber,
-        allowCredit: c.allowCredit == null ? null : c.allowCredit
+        allowCredit: c.allowCredit == null ? null : c.allowCredit,
+        ...(c.openingBalance != null ? { openingBalance: number(c, "openingBalance", { minimum: -Number.MAX_VALUE }),
+          openingDate: text(c, "openingDate") } : {})
       };
     }),
     transactions: (value.transactions || []).map((t) => {
@@ -506,6 +544,13 @@ function validateDB(value) {
           }
           return result;
         });
+        if (t.taxRate != null) {
+          transaction.taxRate = number(t, "taxRate");
+          transaction.taxAmount = number(t, "taxAmount");
+          const taxCents = Math.round(totalCents * transaction.taxRate / 100);
+          if (transaction.taxRate > 100 || Math.abs(transaction.taxAmount * 100 - taxCents) > 1e-7) throw new Error("Invalid purchase tax.");
+          totalCents += taxCents;
+        }
         if (Math.abs(transaction.amount * 100 - totalCents) > 1e-7) throw new Error("Purchase total does not match its items.");
       }
       return transaction;
@@ -602,6 +647,7 @@ function validateDB(value) {
   if (new Set(normalized.dailyReports.map((report) => report.date)).size !== normalized.dailyReports.length) {
     throw new Error("Duplicate daily report date.");
   }
+  if (value.settings !== undefined) normalized.settings = validateSettings(value.settings);
   normalized.products.forEach((product, index) => {
     const p = value.products[index];
     if (p.priceTiers != null && !Array.isArray(p.priceTiers)) {
@@ -853,13 +899,18 @@ function getCustomerLedger(name) {
   const credits = DB.creditNotes.filter((note) => note.status !== "Draft" && matches(note));
   const sum = (rows, field = "amount") => rows.reduce((total, row) => total + row[field], 0);
   const refunded = returns.filter((row) => row.paymentMethod !== "Credit");
-  const debit = sum(issued, "total") + sum(sales) + sum(refunded);
+  const opening = DB.customers.filter((customer) => customer.name.trim().toLowerCase() === customerName && customer.openingBalance);
+  const openingDebit = opening.reduce((total, row) => total + Math.max(0, row.openingBalance), 0);
+  const openingCredit = opening.reduce((total, row) => total + Math.max(0, -row.openingBalance), 0);
+  const debit = openingDebit + sum(issued, "total") + sum(sales) + sum(refunded);
   const implicitlyPaid = issued.filter((invoice) => invoice.status === "Paid" &&
     !DB.receipts.some((row) => row.kind === "invoicePayment" && row.invoiceId === invoice.id && isClearedPayment(row)));
   const paidBeforeRefunds = sum(payments) + sum(sales.filter((row) => row.paymentMethod !== "Credit")) + sum(implicitlyPaid, "total");
   const amountPaid = paidBeforeRefunds - sum(refunded);
-  const credit = paidBeforeRefunds + sum(credits) + sum(returns);
+  const credit = openingCredit + paidBeforeRefunds + sum(credits) + sum(returns);
   const entries = [
+    ...opening.map((row) => ({ date: row.openingDate, type: "Opening balance", number: "",
+      debit: Math.max(0, row.openingBalance), credit: Math.max(0, -row.openingBalance) })),
     ...issued.map((row) => ({ date: row.date, type: "Invoice", number: row.number, debit: row.total, credit: 0 })),
     ...implicitlyPaid.map((row) => ({ date: row.date, type: "Paid invoice", number: row.number, debit: 0, credit: row.total })),
     ...sales.map((row) => ({ date: row.date, type: "Receipt", number: row.number, debit: row.amount, credit: 0 })),

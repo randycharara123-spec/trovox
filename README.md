@@ -24,10 +24,10 @@ open sessions are not signed out. The local sign-in is not a security boundary.
 
 ## Local warehouse keeper
 
-An administrator can create additional accounts and assign the Administrator or Warehouse
-Keeper role under **Profile > Edit Profile**. The original warehouse keeper login can also
-be created or replaced there. Newly created staff logins receive an empty, separate local
-demo database; existing logins retain their existing shared database. Each database is
+An administrator can create additional accounts and assign the Administrator, Cashier or
+Warehouse Keeper role under **Profile > Edit Profile** (see [Settings](#settings)). The original warehouse keeper login can also
+be created or replaced there. Newly created administrator and warehouse logins receive an empty, separate local
+demo database; cashiers and existing logins use the existing shared database. Each database is
 local to this browser and is not shared between devices. Backups cover only the currently
 signed-in account's business data. Staff passwords remain hashed; leave the password fields
 blank when editing an account to keep its existing password. Sign out and sign in with the warehouse credentials to use the restricted
@@ -43,6 +43,24 @@ This is a convenience restriction, **not a security boundary**: anyone with acce
 the browser profile or developer tools can read or change the complete local database,
 session, and account data. A replaced login does not revoke already open sessions. Real
 financial confidentiality requires server-side authentication and authorization.
+
+## Settings
+
+Administrators configure the system on the **Settings** page before going live.
+
+| Role | Access |
+| --- | --- |
+| Administrator | Everything, including settings, staff accounts and end of day |
+| Cashier | Cash sales, invoices, payment receipts and customer accounts |
+| Warehouse Keeper | Warehouse stock and the product catalogue |
+
+- **Tax rules:** named rates with a default for sales (cash sales, invoices, credit notes)
+  and purchases. Defaults pre-fill new documents and can be changed on each one.
+- **Payment methods:** enable Card, Crypto and Bank transfer (Cash is always on) and record
+  the card terminal, bank account and wallet addresses shown on payment screens. Nothing
+  connects to a terminal, bank or wallet.
+- **Opening balances:** enter counted stock per location and what each customer owes.
+  **Start live operations** locks them.
 
 ## Run locally
 
@@ -141,6 +159,7 @@ until translated.
 - `js/storage.js` - sample data, persistence, and shared helpers
 - `js/auth.js` - local account setup and sign-in
 - `js/products.js` - product CRUD
+- `js/settings.js` - roles summary, tax rules, payment methods and opening balances
 - `js/warehouse.js` - stock movements and warehouse overview
 - `js/invoices.js` - invoice creation and management
 - `js/receipts.js` - standalone receipt entry and history
