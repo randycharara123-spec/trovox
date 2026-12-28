@@ -67,15 +67,16 @@ function setup() {
 test("cash sales layout puts invoice details before the scannable search and cart", () => {
   const f = setup();
   const html = f.container.innerHTML;
-  const order = ['name="receiptMode" value="sale"', 'name="receiptMode" value="return"', 'id="receiptInvoiceNumber"', 'id="receiptDate"', 'id="receiptCustomer"', 'id="productSearch"', 'id="scanSearchBarcode"', 'id="receiptItems"', 'id="receiptPaymentMethods"', 'id="skipReceiptPrint"']
+  const order = ['name="receiptMode" value="sale"', 'name="receiptMode" value="return"', 'id="productSearch"', 'id="scanSearchBarcode"', 'id="receiptItems"', 'id="receiptInvoiceNumber"', 'id="receiptDate"', 'id="receiptCustomer"', 'id="receiptTotal"', 'id="receiptPaymentMethods"', 'id="skipReceiptPrint"']
     .map((part) => html.indexOf(part));
   assert.ok(order.every((index) => index >= 0));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
   assert.match(html, /role="radiogroup" aria-label="Transaction mode"/);
-  assert.match(html, /class="field full pos-details"[^]*id="receiptInvoiceNumber"[^>]*value="CS-1001" readonly[^]*id="receiptDate"[^]*id="receiptCustomer"/);
+  assert.match(html, /class="pos-details"[^]*id="receiptInvoiceNumber"[^>]*value="CS-1001" readonly[^]*id="receiptDate"[^]*id="receiptCustomer"/);
   assert.match(html, /id="addReceiptBarcode"[^]*class="search-field"[^]*id="productSearch"[^]*class="pos-scan-button" id="scanSearchBarcode"[^>]*aria-label="Scan barcode with camera"/);
   assert.ok(html.indexOf('class="btn pos-save"') < html.indexOf('id="skipReceiptPrint"'));
-  assert.equal((html.match(/type="radio" name="paymentMethod"/g) || []).length, 4);
+  assert.equal((html.match(/type="radio" name="paymentMethod"/g) || []).length, 3);
+  assert.doesNotMatch(html, /value="Credit"|receipt-location/);
   assert.match(f.element("receiptItems").innerHTML, /class="empty" data-i18n="No items yet"/);
 });
 
@@ -119,15 +120,14 @@ test("return mode refunds an out-of-stock item and restores the chosen location"
   f.element("receiptItems").input({ target: price });
   assert.equal(f.element("receiptTotal").textContent, "-$19.50");
   f.element("receiptItems").input({ target: { matches: (selector) => selector === ".receipt-qty", value: "2", dataset: { index: "0" }, setCustomValidity() {} } });
-  f.element("receiptItems").change({ target: { matches: (selector) => selector === ".receipt-location", value: "Warehouse", dataset: { index: "0" } } });
   assert.equal(f.element("receiptTotal").textContent, "-$39.00");
   f.submit();
   const receipt = f.saved.receipts[0];
   assert.equal(receipt.kind, "return");
   assert.equal(receipt.amount, 39);
-  assert.deepEqual(f.saved.products[0].stockByLocation, { Store: 0, Warehouse: 2 });
+  assert.deepEqual(f.saved.products[0].stockByLocation, { Store: 2, Warehouse: 0 });
   assert.equal(f.saved.stockMoves[0].qty, 2);
-  assert.equal(f.saved.stockMoves[0].location, "Warehouse");
+  assert.equal(f.saved.stockMoves[0].location, "Store");
   assert.match(f.prints[0].text, /Return receipt: RCT-1001/);
   assert.match(f.prints[0].text, /Total: -\$39.00/);
   assert.equal(f.context.getCustomerBalance(receipt.customer), 0);
@@ -141,20 +141,20 @@ test("return mode refunds an out-of-stock item and restores the chosen location"
   assert.match(f.container.innerHTML, /-\$39.00/);
 });
 
-test("credit and non-cash returns affect the correct balances and drawer categories", () => {
-  for (const method of ["Credit", "Visa", "Crypto"]) {
+test("non-cash returns affect the correct balances and drawer categories", () => {
+  for (const method of ["Visa", "Crypto"]) {
     const f = setup();
     f.mode("return");
     f.element("receiptForm").data.paymentMethod = method;
     f.scan("00123");
     f.submit();
     const receipt = f.saved.receipts[0];
-    assert.equal(f.context.getCustomerBalance(receipt.customer), method === "Credit" ? -24 : 0);
-    assert.equal(f.context.getFinancialSummary().outstanding, method === "Credit" ? -24 : 0);
-    assert.equal(f.context.getFinancialSummary().sales, method === "Credit" ? 0 : -24);
+    assert.equal(f.context.getCustomerBalance(receipt.customer), 0);
+    assert.equal(f.context.getFinancialSummary().outstanding, 0);
+    assert.equal(f.context.getFinancialSummary().sales, -24);
     const day = f.context.summarizeDay(f.saved, receipt.date);
     assert.equal(day.expectedCash, 0);
-    assert.equal(day.categories.find((category) => category.key === (method === "Credit" ? "Return Sale Credit" : "Return Sale (non-cash)")).total, 24);
+    assert.equal(day.categories.find((category) => category.key === "Return Sale (non-cash)").total, 24);
     assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].paymentMethod, method);
   }
 });
@@ -179,7 +179,7 @@ test("mode switching confirms cart clearing and return save failures roll back s
   assert.equal(f.prints.length, 0);
 });
 
-test("return price edits reject invalid values and credit returns require a customer", () => {
+test("return price edits reject invalid values", () => {
   const f = setup();
   f.mode("return");
   f.scan("00123");
@@ -190,10 +190,6 @@ test("return price edits reject invalid values and credit returns require a cust
   f.element("receiptItems").change({ target: price });
   assert.match(f.messages.at(-1), /valid price/);
   assert.equal(f.element("receiptTotal").textContent, "-$24.00");
-  f.element("receiptForm").data = { customer: "", paymentMethod: "Credit" };
-  f.submit();
-  assert.match(f.messages.at(-1), /customer for a credit return/);
-  assert.equal(vm.runInContext("DB.receipts.length", f.context), 0);
 });
 
 test("cash sale scans items, deducts stock, and records the receipt and accounting totals", () => {
@@ -349,23 +345,59 @@ test("out of stock and unknown scanned products cannot be added", () => {
   assert.equal(f.element("receiptTotal").textContent, "$0.00");
 });
 
-test("quantity and location changes cannot exceed available stock", () => {
+test("quantities are limited to total stock and split across locations", () => {
   const f = setup();
   vm.runInContext(`DB.products[0].stock = 3; DB.products[0].stockByLocation = { Store: 1, Warehouse: 2 };`, f.context);
   f.scan("00123");
-  f.scan("00123");
-  const qty = { matches: (selector) => selector === ".receipt-qty", value: "2", dataset: { index: "0" },
-    setCustomValidity(message) { this.error = message; } };
-  f.element("receiptItems").input({ target: qty });
-  assert.match(qty.error, /stock/);
-  assert.equal(f.element("receiptTotal").textContent, "$48.00");
-  f.element("receiptItems").change({ target: qty });
+  const qty = (value) => ({ matches: (selector) => selector === ".receipt-qty", value, dataset: { index: "0" },
+    setCustomValidity(message) { this.error = message; } });
+  const tooMany = qty("4");
+  f.element("receiptItems").input({ target: tooMany });
+  assert.match(tooMany.error, /stock/);
+  f.element("receiptItems").change({ target: tooMany });
   assert.match(f.messages.at(-1), /available stock/);
-  const location = { matches: (selector) => selector === ".receipt-location", value: "Store", dataset: { index: "1" } };
-  f.element("receiptItems").change({ target: location });
-  assert.match(f.messages.at(-1), /available stock/);
+  f.element("receiptItems").input({ target: qty("3") });
   f.submit();
-  assert.deepEqual(f.saved.products[0].stockByLocation, { Store: 0, Warehouse: 1 });
+  assert.deepEqual(f.saved.receipts[0].items.map((item) => [item.location, item.qty]), [["Store", 1], ["Warehouse", 2]]);
+  assert.deepEqual(f.saved.products[0].stockByLocation, { Store: 0, Warehouse: 0 });
+});
+
+test("sales tax is added to the total but excluded from revenue", () => {
+  const f = setup();
+  f.scan("00123");
+  f.element("receiptTaxRate").value = "7.5";
+  f.element("receiptTaxRate").input();
+  assert.equal(f.element("receiptSubtotal").textContent, "$24.00");
+  assert.equal(f.element("receiptTax").textContent, "$1.80");
+  assert.equal(f.element("receiptMobileTotal").textContent, "$25.80");
+  f.submit();
+  const receipt = f.saved.receipts[0];
+  assert.deepEqual([receipt.amount, receipt.taxRate, receipt.taxAmount], [25.8, 7.5, 1.8]);
+  assert.match(f.context.formatReceipt(receipt), /Tax \(7\.5%\): \$1\.80/);
+  assert.equal(f.context.getFinancialSummary().sales, 24);
+  assert.equal(f.context.summarizeDay(f.saved, receipt.date).expectedCash, 25.8);
+  const backup = JSON.parse(JSON.stringify(f.saved));
+  assert.equal(f.context.validateDB(backup).receipts[0].taxAmount, 1.8);
+  backup.receipts[0].taxAmount = 1;
+  assert.throws(() => f.context.validateDB(backup), /tax/);
+});
+
+test("crypto sales record the network and only suggest the address used on it", () => {
+  const f = setup();
+  const choose = () => f.element("receiptPaymentMethods").change({ target: { name: "paymentMethod", value: "Crypto" } });
+  choose();
+  f.element("receiptForm").data = { customer: "", paymentMethod: "Crypto", cryptoAddress: "wallet-btc" };
+  f.scan("00123");
+  f.submit();
+  assert.equal(f.saved.receipts[0].cryptoNetwork, "BTC · Bitcoin");
+  assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].cryptoNetwork, "BTC · Bitcoin");
+  choose();
+  assert.equal(f.element("receiptCryptoAddress").value, "wallet-btc");
+  f.element("receiptCryptoAsset").value = "ETH";
+  f.element("receiptCryptoAsset").change();
+  assert.equal(f.element("receiptCryptoAddress").value, "");
+  f.mode("return");
+  assert.equal(f.element("receiptCryptoAddress").value, "");
 });
 
 test("Visa and Crypto sales are paid, backed up, and excluded from drawer cash", () => {
@@ -404,12 +436,8 @@ test("quick payment choices configure both sale and return forms", () => {
     assert.equal(f.element("receiptVisaDetails").hidden, true);
     assert.equal(f.element("receiptCardLast4").disabled, true);
     assert.equal(f.element("receiptCryptoAddress").disabled, false);
-    choose("Credit");
-    assert.equal(f.element("receiptCryptoDetails").hidden, true);
-    assert.equal(f.element("receiptCustomer").required, true);
-    assert.equal(f.element("receiptCustomerLabel").textContent, "Customer");
     choose("Cash");
-    assert.equal(f.element("receiptCustomer").required, false);
+    assert.equal(f.element("receiptCryptoDetails").hidden, true);
   }
 });
 
@@ -493,7 +521,6 @@ test("cash sales choose and deduct stock from the selected product location", ()
   vm.runInContext(`DB.products[0].location = "Warehouse";
     DB.products[0].stockByLocation = { Store: 0, Warehouse: 42 };`, f.context);
   f.scan("00123");
-  assert.match(f.element("receiptItems").innerHTML, /class="receipt-location"[\s\S]*?Warehouse \(42\)/);
   f.submit();
   assert.equal(f.saved.receipts[0].items[0].location, "Warehouse");
   assert.equal(f.saved.stockMoves[0].location, "Warehouse");
@@ -501,41 +528,15 @@ test("cash sales choose and deduct stock from the selected product location", ()
   assert.deepEqual(f.saved.products[0].stockByLocation, { Store: 0, Warehouse: 41 });
 });
 
-test("credit sales require a customer and manual product selections must be valid", () => {
+test("credit is not accepted at the POS and manual product selections must be valid", () => {
   const f = setup();
   f.selectProduct("missing");
   assert.match(f.messages.at(-1), /valid product/);
   f.scan("00123");
-  f.element("receiptForm").data = { customer: "", paymentMethod: "Credit" };
-  f.submit();
-  assert.match(f.messages.at(-1), /customer for a credit sale/);
-  assert.equal(vm.runInContext("DB.receipts.length", f.context), 0);
-  assert.equal(vm.runInContext("DB.products[0].stock", f.context), 42);
-});
-
-test("credit sale increases the customer balance and enforces credit and stock limits", () => {
-  const f = setup();
   f.element("receiptForm").data.paymentMethod = "Credit";
-  f.scan("00123");
-  vm.runInContext("DB.customers[0].allowCredit = false", f.context);
   f.submit();
-  assert.match(f.messages.at(-1), /Enable credit/);
-  vm.runInContext("DB.customers[0].allowCredit = true; DB.customers[0].creditLimit = 23", f.context);
-  f.submit();
-  assert.match(f.messages.at(-1), /credit limit/);
-  vm.runInContext("DB.customers[0].creditLimit = 100; DB.products[0].stock = 0; DB.products[0].stockByLocation.Store = 0", f.context);
-  f.submit();
-  assert.match(f.messages.at(-1), /available stock/);
+  assert.match(f.messages.at(-1), /valid customer and payment method/);
   assert.equal(vm.runInContext("DB.receipts.length", f.context), 0);
-  vm.runInContext("DB.products[0].stock = 42; DB.products[0].stockByLocation.Store = 42", f.context);
-  f.submit();
-  const receipt = f.saved.receipts[0];
-  assert.equal(f.context.getCustomerBalance(receipt.customer), 24);
-  assert.equal(f.context.getCustomerLedger(receipt.customer).amountPaid, 0);
-  assert.equal(f.context.getFinancialSummary().sales, 0);
-  assert.equal(f.context.getFinancialSummary().outstanding, 24);
-  assert.equal(f.context.summarizeDay(f.saved, receipt.date).expectedCash, 0);
-  assert.equal(f.context.summarizeDay(f.saved, receipt.date).categories.find((c) => c.key === "Sale Credit").total, 24);
 });
 
 test("receipt rejects unknown barcodes and rolls back stock and records on failed save", () => {

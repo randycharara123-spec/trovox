@@ -268,7 +268,7 @@ and excludes it from End of Day; restoring it adds the stock back. Saved daily r
 snapshots change only when refreshed. Older product purchases without line items cannot
 change status.
 The Cash Sales POS has one field for product name, SKU, category, or barcode. Select a
-search result, use Add or Enter for a unique match, or scan a barcode with the camera.
+search result, use Add Item or Enter for a unique match, or scan a barcode with the camera.
 Invoice and credit note forms use the same search and scanner above their item tables.
 Focus an item row to select it; barcode scans or product search selections populate that
 row, and Add item creates a new row. Exact barcode input is applied automatically;
@@ -289,28 +289,33 @@ the current invoice, credit note, or purchase item. In Cash Sales, Enter in the 
 search adds a unique match.
 Transaction forms require an explicit click on their save or record button; Enter does
 not save a transaction. Multiline fields keep their normal behavior.
-Products must exist in the catalogue and have available stock; quantities already in the
-cart are taken into account per location, and stock is checked again on saving.
+Products must exist in the catalogue and have available stock across all locations. The POS
+deducts from the product's default location first, then the others.
+The screen uses a dark layout with a sticky checkout panel on wide screens, and item cards with a
+sticky total bar on small screens. An optional tax rate (default 0%) is added to the total and
+stored on the receipt; tax is excluded from sales revenue.
 The cart total updates as items and quantities change. Cash,
-Visa and Crypto sales can be recorded without a customer account; credit sales require an existing
-customer with credit permission and enough remaining credit. Saving assigns a receipt
+Visa and Crypto sales can be recorded without a customer account. The POS does not offer credit
+sales or credit returns; use invoices and credit notes for credit customers. Saving assigns a receipt
 number and an exact UTC creation timestamp, deducts stock, and adds the sale to the Cash Sales log.
 The date is UTC. Sales and returns receive an automatically generated CS-prefixed invoice
 number. An optional reference to another invoice can still be entered; neither number links
 or settles an invoice. Earlier manually entered invoice references remain in existing receipts.
 Quick payment choices apply to both
-sales and returns. Visa can record the card's last four digits, and Crypto can record an address;
-both are optional and included in receipts and backups. Never enter full card numbers or security
+sales and returns. Visa can record the card's last four digits, and Crypto records the currency,
+network and an optional wallet address, all included in receipts and backups. The Crypto tab
+shows a QR code of the address (sales only) and a USD rate fetched from the public Coinbase price
+API, so it needs a connection for the rate. The address is suggested from the last sale saved on
+the same currency and network; verify it before use. Never enter full card numbers or security
 codes. Payment or refund must be completed separately. Sales with a customer
-are also recorded in that customer's ledger; non-credit sales are paid in full. Save and Print
+are also recorded in that customer's ledger and are paid in full. Save and Print
 opens the browser print dialog after saving; select Skip printing to save without printing.
 Use the header selector for a separate Return Sale. Returns are unlinked: verify the
 customer, refund method and editable price (initially the current catalogue price); no
-original sale or return limit is checked. Returned quantities are added to the selected
-location, even if the product is out of stock. The negative total and receipt represent
-the refund or credit, but do not transfer funds. Cash refunds reduce the expected drawer
-balance, while Visa/Crypto refunds must be processed separately; a credit return requires
-a customer and reduces their balance. The dashboard estimates returned item cost using
+original sale or return limit is checked. Returned quantities are added to the product's
+default location, even if the product is out of stock. The negative total and receipt represent
+the refund, but do not transfer funds. Cash refunds reduce the expected drawer
+balance, while Visa/Crypto refunds must be processed separately. The dashboard estimates returned item cost using
 the current catalogue cost, not the original sale cost. Switching modes clears the cart
 after confirmation.
 Use Print in the log to reprint a compact receipt, or WhatsApp / Email to share its full details. Sharing opens
