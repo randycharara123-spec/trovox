@@ -1,3 +1,143 @@
+const PURCHASE_TYPES = ["Purchase", "Purchase Credit", "Return Purchase"];
+
+// Older product purchases without line items don't say which stock they changed, so they can't be reversed.
+function canChangePurchaseStatus(transaction) {
+  return Boolean(transaction.items || !transaction.productId);
+}
+
+function setPurchaseStatus(id, status) {
+  if (!PURCHASE_STATUSES.includes(status)) throw new Error("Choose a valid purchase status.");
+  const previous = DB;
+  DB = JSON.parse(JSON.stringify(DB));
+  try {
+    const purchase = DB.transactions.find((item) => item.id === id && PURCHASE_TYPES.includes(item.type));
+    if (!purchase) throw new Error("Purchase not found.");
+    if ((purchase.status || "Completed") === status) throw new Error("The purchase already has this status.");
+    if (!canChangePurchaseStatus(purchase)) throw new Error("This older purchase cannot change status.");
+    const quantities = new Map();
+    for (const item of purchase.items || []) {
+      const location = item.location || purchase.location || "Store";
+      const key = JSON.stringify([item.productId, location]);
+      const entry = quantities.get(key) || { productId: item.productId, name: item.name, location, pieces: 0 };
+      entry.pieces += item.quantity * item.packSize;
+      quantities.set(key, entry);
+    }
+    for (const { productId, name, location, pieces } of quantities.values()) {
+      const product = DB.products.find((item) => item.id === productId);
+      if (!product) throw new Error(`Product "${name}" no longer exists.`);
+      if (status === "Cancelled" && pieces > productStockAt(product, location)) {
+        throw new Error(`Not enough "${name}" stock left at ${location} to cancel this purchase.`);
+      }
+      recordStockMovement(product, status === "Cancelled" ? "Stock out" : "Purchase", pieces, now(), location);
+    }
+    purchase.status = status;
+    saveDB();
+  } catch (error) {
+    DB = previous;
+    throw error;
+  }
+}
+
+function renderPurchaseList(container, addPurchase, view = { status: "All", query: "", expanded: new Set() }) {
+  const purchases = (DB.transactions || []).filter((item) => PURCHASE_TYPES.includes(item.type))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const rows = purchases.map((purchase, index) => {
+    const status = purchase.status || "Completed";
+    const title = purchase.invoiceNumber || DB.products.find((product) => product.id === purchase.productId)?.name ||
+      purchase.note || purchase.type;
+    const items = purchase.items || [];
+    const search = [title, purchase.vendor, purchase.note, purchase.type, ...items.map((item) => item.name)]
+      .filter(Boolean).join(" ").toLowerCase();
+    const id = escapeHTML(purchase.id);
+    const expanded = view.expanded.has(purchase.id);
+    const action = !canChangePurchaseStatus(purchase) ? "" : status === "Completed"
+      ? `<button type="button" class="btn btn-danger btn-sm" data-purchase-id="${id}" data-purchase-status="Cancelled" data-i18n="Cancel purchase">Cancel purchase</button>`
+      : `<button type="button" class="btn btn-secondary btn-sm" data-purchase-id="${id}" data-purchase-status="Completed" data-i18n="Restore purchase">Restore purchase</button>`;
+    return `<tr class="invoice-row" data-record-id="${id}" data-status="${status}" data-search="${escapeHTML(search)}" data-summary-id="purchase-summary-${index}">
+      <td class="invoice-number"><button type="button" class="invoice-expand" aria-expanded="${expanded}" aria-controls="purchase-summary-${index}"><span aria-hidden="true" class="invoice-chevron"></span><strong>${escapeHTML(title)}</strong></button></td>
+      <td class="invoice-customer">${escapeHTML(purchase.vendor || "—")}</td><td class="invoice-date">${formatDate(purchase.date)}</td>
+      <td class="invoice-status"><span class="badge ${status === "Completed" ? "badge-green" : "badge-red"}" data-i18n="${status}">${status}</span></td>
+      <td class="invoice-currency" data-i18n="${purchase.type}">${purchase.type}</td>
+      <td class="text-right invoice-total">${money(purchase.amount)}</td>
+      <td class="invoice-actions"><div class="document-row-actions">${action}</div></td></tr>
+      <tr class="invoice-summary-row" id="purchase-summary-${index}" ${expanded ? "" : "hidden"}><td colspan="7"><div class="invoice-summary">
+      ${items.length ? `<strong data-i18n="Items">Items</strong><ul>${items.map((item) => `<li><span>${escapeHTML(item.name)} &times; ${item.quantity} (${item.quantity * item.packSize} pcs, ${escapeHTML(item.location || purchase.location || "Store")})</span><span>${money(item.quantity * item.unitPrice)}</span></li>`).join("")}</ul>`
+        : `<p>${escapeHTML(purchase.note || title)}${purchase.quantity ? ` (${purchase.quantity} pcs)` : ""}</p>`}
+      </div></td></tr>`;
+  }).join("");
+  container.innerHTML = `
+    <div class="panel invoice-list"><div class="panel-header section-header document-header"><div class="section-header-actions"><button class="btn" id="addPurchaseBtn" data-i18n="Register Purchase">Register Purchase</button><h2 data-i18n="Purchases">Purchases</h2></div><label class="invoice-search"><span class="sr-only" data-i18n="Search purchases">Search purchases</span><input id="purchaseSearch" type="search" value="${escapeHTML(view.query)}" placeholder="Search purchases" data-i18n-placeholder="Search purchases"></label><span class="badge badge-blue" id="purchaseRecordCount" data-i18n="{{count}} records" data-i18n-param-count="${purchases.length}">${purchases.length} records</span></div>
+      <div class="panel-body">
+        <div class="document-tabs" role="group" aria-label="Purchase status" data-i18n-aria-label="Purchase status">
+          ${["All", ...PURCHASE_STATUSES].map((status) => `<button type="button" class="document-tab ${status === view.status ? "active" : ""}" aria-pressed="${status === view.status}" data-purchase-filter="${status}" data-i18n="${status}">${status}</button>`).join("")}
+        </div>
+        <div class="table-wrap invoice-table-wrap"><table class="invoice-table"><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Supplier">Supplier</th><th data-i18n="Date">Date</th><th data-i18n="Status">Status</th><th data-i18n="Type">Type</th><th class="text-right" data-i18n="Total">Total</th><th></th></tr></thead>
+          <tbody id="purchaseRowsList">${rows || `<tr><td colspan="7" class="empty" data-i18n="No purchases yet">No purchases yet</td></tr>`}</tbody></table></div>
+        <p id="purchaseNoMatches" class="empty" data-i18n="No matching purchases" hidden>No matching purchases</p></div>
+    </div>`;
+  const search = container.querySelector?.("#purchaseSearch");
+  function filterPurchases() {
+    const query = view.query.trim().toLowerCase();
+    let count = 0;
+    container.querySelectorAll("#purchaseRowsList .invoice-row").forEach((row) => {
+      const visible = (view.status === "All" || row.dataset.status === view.status) &&
+        row.dataset.search.includes(query);
+      row.hidden = !visible;
+      document.getElementById(row.dataset.summaryId).hidden = !visible || !view.expanded.has(row.dataset.recordId);
+      if (visible) count += 1;
+    });
+    const badge = document.getElementById("purchaseRecordCount");
+    badge.textContent = typeof uiTranslate === "function" ? uiTranslate("{{count}} records", { count }) : `${count} records`;
+    badge.dataset.i18nParamCount = String(count);
+    const noMatches = container.querySelector("#purchaseNoMatches");
+    if (noMatches) noMatches.hidden = count !== 0 || !purchases.length;
+  }
+  document.getElementById("addPurchaseBtn").addEventListener("click", addPurchase);
+  search?.addEventListener("input", () => {
+    view.query = search.value;
+    filterPurchases();
+  });
+  const tabs = container.querySelectorAll?.("[data-purchase-filter]") || [];
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => {
+      view.status = tab.dataset.purchaseFilter;
+      tabs.forEach((item) => {
+        item.classList.toggle("active", item === tab);
+        item.setAttribute("aria-pressed", String(item === tab));
+      });
+      filterPurchases();
+    });
+  });
+  container.querySelectorAll?.("#purchaseRowsList .invoice-row").forEach((row) => {
+    const button = row.querySelector(".invoice-expand");
+    function toggleSummary() {
+      const expanded = !view.expanded.has(row.dataset.recordId);
+      view.expanded[expanded ? "add" : "delete"](row.dataset.recordId);
+      button.setAttribute("aria-expanded", String(expanded));
+      document.getElementById(row.dataset.summaryId).hidden = !expanded;
+    }
+    button.addEventListener("click", toggleSummary);
+    row.addEventListener("click", (event) => {
+      if (!event.target.closest("button, a")) toggleSummary();
+    });
+  });
+  container.querySelectorAll?.("[data-purchase-status]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const status = button.dataset.purchaseStatus;
+      const hasStock = purchases.find((item) => item.id === button.dataset.purchaseId)?.items;
+      const message = status === "Cancelled"
+        ? (hasStock ? "Cancel this purchase? Its received stock will be removed." : "Cancel this purchase record?")
+        : (hasStock ? "Restore this purchase? Its stock will be added again." : "Restore this purchase record?");
+      if (!confirm(uiTranslate(message))) return;
+      try { setPurchaseStatus(button.dataset.purchaseId, status); }
+      catch (error) { toast(error.message, "error"); return; }
+      renderPurchaseList(container, addPurchase, view);
+      toast(status === "Cancelled" ? "Purchase cancelled" : "Purchase restored", "success");
+    });
+  });
+  if (view.status !== "All" || view.query) filterPurchases();
+}
+
 function renderUtilities(container, page = "expenses") {
   const addExpense = (values = {}) => {
     openModal("Add expense",`<form id="expenseForm" class="form-grid" data-explicit-save>
@@ -20,7 +160,7 @@ function renderUtilities(container, page = "expenses") {
     const initialDate = now();
     const suppliers = [...new Map(DB.products.map((product) => (product.supplier || "").trim())
       .filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b));
-    openModal("Record purchase", `<form id="purchaseForm" data-explicit-save>
+    openModal("Register Purchase", `<form id="purchaseForm" data-explicit-save>
       <input id="purchaseInvoiceImage" type="file" accept="image/*" capture="environment" class="hidden">
       <p id="purchaseScanStatus" class="muted" role="status" aria-live="polite" data-i18n-live></p>
       <div class="purchase-reference-row">
@@ -251,29 +391,12 @@ function renderUtilities(container, page = "expenses") {
   const total=DB.expenses.reduce((sum,e)=>sum+e.amount,0);
   const expenses = DB.expenses.map((expense) => ({ ...expense, recordType: "Expense" }))
     .sort((a, b) => b.date.localeCompare(a.date));
-  const purchases = (DB.transactions || [])
-    .filter((transaction) => ["Purchase", "Purchase Credit", "Return Purchase"].includes(transaction.type))
-    .map((transaction) => ({
-        date: transaction.date,
-        description: transaction.items
-          ? `${transaction.invoiceNumber}${transaction.vendor ? ` — ${transaction.vendor}` : ""}: ${transaction.items.map((item) => item.name).join(", ")}`
-          : transaction.productId
-          ? DB.products.find((product) => product.id === transaction.productId)?.name || transaction.note
-          : transaction.note || transaction.type,
-        category: transaction.type,
-        amount: transaction.amount,
-        quantity: transaction.quantity,
-        recordType: transaction.type
-    })).sort((a, b) => b.date.localeCompare(a.date));
-  const recordsTable = (records, emptyKey, formatRecordDate = formatDate) => `<div class="table-wrap"><table><thead><tr><th data-i18n="Date">Date</th><th data-i18n="Description">Description</th><th data-i18n="Category">Category</th><th class="text-right" data-i18n="Amount">Amount</th></tr></thead><tbody>
-    ${records.map((record)=>`<tr><td>${formatRecordDate(record.date)}</td><td>${escapeHTML(record.description)}${record.quantity ? ` <span class="muted">(${record.quantity} pcs)</span>` : ""}</td><td>${record.recordType === "Expense" ? escapeHTML(record.category) : `<span class="badge ${record.recordType === "Purchase" ? "badge-green" : record.recordType === "Purchase Credit" ? "badge-yellow" : "badge-blue"}">${escapeHTML(record.recordType)}</span>`}</td><td class="text-right">${money(record.amount)}</td></tr>`).join("")||`<tr><td colspan="4" class="empty" data-i18n="${emptyKey}">${emptyKey}</td></tr>`}</tbody></table></div>`;
   if (page === "purchases") {
-    container.innerHTML = `<div class="panel"><div class="panel-header section-header purchase-header"><h2 data-i18n="Purchase records">Purchase records</h2>
-      <button class="btn" id="addPurchaseBtn" title="Record purchase" data-i18n-title="Record purchase"><span aria-hidden="true">+</span><span data-i18n="Record purchase">Record purchase</span></button>
-    </div><div class="panel-body">${recordsTable(purchases, "No purchases yet")}</div></div>`;
-    document.getElementById("addPurchaseBtn").addEventListener("click", addPurchase);
+    renderPurchaseList(container, addPurchase);
     return;
   }
+  const recordsTable = (records, emptyKey, formatRecordDate = formatDate) => `<div class="table-wrap"><table><thead><tr><th data-i18n="Date">Date</th><th data-i18n="Description">Description</th><th data-i18n="Category">Category</th><th class="text-right" data-i18n="Amount">Amount</th></tr></thead><tbody>
+    ${records.map((record)=>`<tr><td>${formatRecordDate(record.date)}</td><td>${escapeHTML(record.description)}</td><td>${escapeHTML(record.category)}</td><td class="text-right">${money(record.amount)}</td></tr>`).join("")||`<tr><td colspan="4" class="empty" data-i18n="${emptyKey}">${emptyKey}</td></tr>`}</tbody></table></div>`;
   const months = new Map();
   for (const expense of expenses) {
     const date = expense.date;
@@ -445,7 +568,7 @@ function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", v
     recordStockMovement(DB.products.find((product) => product.id === productId), "Purchase", quantity, date, location);
   }
   DB.transactions.push({ id: uid("TX"), date, type: "Purchase", amount: totalCents / 100,
-    note: "", invoiceNumber: invoiceNumber.trim(), vendor: vendor.trim(), location, items });
+    note: "", invoiceNumber: invoiceNumber.trim(), vendor: vendor.trim(), location, items, status: "Completed" });
 }
 
 let invoiceOCRPromise;

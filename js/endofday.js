@@ -23,7 +23,7 @@ function summarizeDay(db, date) {
     (status === "Paid" ? i.status === "Paid" && !hasInvoicePayments(i) :
       i.status === "Sent" || (i.status === "Paid" && hasInvoicePayments(i))))
     .map((i) => ({ amount: i.total }));
-  const txRows = (type) => (db.transactions || []).filter((t) => t.date === date && t.type === type);
+  const txRows = (type) => (db.transactions || []).filter((t) => t.date === date && t.type === type && t.status !== "Cancelled");
   const rows = {
     "Sale": [...invoiceRows("Paid"), ...(db.receipts || []).filter((r) => r.kind === "sale" && r.paymentMethod === "Cash" && r.date === date)],
     "Sale (non-cash)": (db.receipts || []).filter((r) => r.kind === "sale" && ["Visa", "Crypto"].includes(r.paymentMethod) && r.date === date),

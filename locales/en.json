@@ -633,5 +633,15 @@
   "Product name": "Product name",
   "Save draft": "Save draft",
   "Restore the full backup? This replaces all current data.": "Restore the full backup? This replaces all current data.",
-  "Replace all current expenses with the selected file?": "Replace all current expenses with the selected file?"
+  "Replace all current expenses with the selected file?": "Replace all current expenses with the selected file?",
+  "All": "All",
+  "Completed": "Completed",
+  "Cancelled": "Cancelled",
+  "No matching invoices": "No matching invoices",
+  "Cancel purchase": "Cancel purchase",
+  "Restore purchase": "Restore purchase",
+  "Register Purchase": "Register Purchase",
+  "Search purchases": "Search purchases",
+  "Purchase status": "Purchase status",
+  "No matching purchases": "No matching purchases"
 }

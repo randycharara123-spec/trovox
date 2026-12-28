@@ -261,6 +261,12 @@ Tab to select a uniquely matching product, or use the camera icon inside that li
 field. Unknown or ambiguous barcodes must be corrected
 before saving. Press Enter in a purchase field to add a line, and use Tab to move through
 fields and actions. Purchases remain separate from operating expenses in profit calculations.
+The Purchases list combines search with **All**, **Completed**, and **Cancelled** filters;
+rows expand to show items, and appear as cards on mobile. New purchases are Completed.
+Cancelling one removes its received stock (blocked if not enough remains at that location)
+and excludes it from End of Day; restoring it adds the stock back. Saved daily report
+snapshots change only when refreshed. Older product purchases without line items cannot
+change status.
 The Cash Sales POS has one field for product name, SKU, category, or barcode. Select a
 search result, use Add or Enter for a unique match, or scan a barcode with the camera.
 Invoice and credit note forms use the same search and scanner above their item tables.

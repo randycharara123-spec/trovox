@@ -2,6 +2,7 @@ const DB_KEY = "supermart-erp-db-v1";
 let activeDBKey = DB_KEY;
 const DB_ARRAYS = ["products", "stockMoves", "invoices", "quotations", "creditNotes", "customers", "expenses"];
 const PRODUCT_LOCATIONS = ["Store", "Warehouse"];
+const PURCHASE_STATUSES = ["Completed", "Cancelled"];
 const SUPPORTED_CURRENCIES = ["USD", "EUR", "GBP", "AED", "CAD", "AUD", "JPY", "CNY", "INR", "LBP", "SYP"];
 function validReceiptAttachment(value) {
   if (typeof value !== "string" || value.length > 1398140) return false;
@@ -434,6 +435,12 @@ function validateDB(value) {
         note: text(t, "note", false), productId: text(t, "productId", false),
         quantity: t.quantity == null ? null : number(t, "quantity", { integer: true, minimum: 1 })
       };
+      if (t.status != null) {
+        if (t.type === "Return Sale" || !PURCHASE_STATUSES.includes(t.status)) {
+          throw new Error(`Invalid purchase status in ${t.id || "backup"}.`);
+        }
+        transaction.status = t.status;
+      }
       if (t.location != null) {
         transaction.location = text(t, "location");
         if (!PRODUCT_LOCATIONS.includes(transaction.location)) throw new Error("Invalid purchase location.");

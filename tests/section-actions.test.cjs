@@ -263,14 +263,14 @@ test("product and account actions align with their search bars and open existing
   for (const [render, heading, id, expected] of [
     ["renderProducts", "Inventory", "addProductBtn", "Add product"],
     ["renderAccounts", "Customer accounts", "addCustomerBtn", "Add customer"],
-    ["renderPurchases", "Purchase records", "addPurchaseBtn", "Record purchase"],
+    ["renderPurchases", "Purchases", "addPurchaseBtn", "Register Purchase"],
     ["renderUtilities", "Expense records", "addExpenseBtn", "Add expense"]
   ]) {
     getElement("topbarActions").innerHTML = "";
     context[render](container);
     const toolbar = container.innerHTML.match(/<div class="search-toolbar">[\s\S]*?<div class="table-wrap">/);
     if (render === "renderPurchases") {
-      assert.match(container.innerHTML, /<div class="panel-header section-header purchase-header"><h2 data-i18n="Purchase records">Purchase records<\/h2>\s*<button class="btn" id="addPurchaseBtn"[^>]*><span aria-hidden="true">\+<\/span><span data-i18n="Record purchase">Record purchase<\/span><\/button>\s*<\/div>/);
+      assert.match(container.innerHTML, /<div class="section-header-actions"><button class="btn" id="addPurchaseBtn" data-i18n="Register Purchase">Register Purchase<\/button>/);
     } else if (render === "renderUtilities") {
       const header = container.innerHTML.match(/<div class="panel-header section-header expense-header">[\s\S]*?<\/div>/);
       assert.ok(header, heading);
@@ -380,7 +380,7 @@ test("Expenses and Purchases show separate records and Expenses keeps backup act
   assert.doesNotMatch(expensePanel, /purchasesTab|addPurchaseBtn/);
   context.renderPurchases(container);
   const purchasePanel = container.innerHTML;
-  assert.match(purchasePanel, /badge-green">Purchase<\/span>/);
+  assert.match(purchasePanel, /badge-green" data-i18n="Completed">Completed<\/span>/);
   assert.match(purchasePanel, /Rice 5kg/);
   assert.match(purchasePanel, /Returned stock/);
   assert.match(purchasePanel, /Purchase credit/);
