@@ -64,6 +64,8 @@ Administrators configure the system on the **Settings** page before going live.
 
 ## Run locally
 
+All pages and dialogs use the shared light theme and blue accent; previously saved dark-mode preferences no longer change the interface. The sidebar's **Receipt Book** opens the Payment Receipt page.
+
 The project has no build step or package installation. Serve the repository root with Python:
 
 ```bash
@@ -168,7 +170,7 @@ until translated.
 - `js/accounts.js` - customer accounts
 - `js/utilities.js` - expense tracking
 - `js/pdf.js` - printable document rendering
-- `js/enhancements.js` - theme, export/import, and shared UI helpers
+- `js/enhancements.js` - export/import and shared UI helpers
 - `js/app.js` - navigation and dashboard
 - `js/i18n.js` and `locales/` - language selection and translation dictionaries
 - `tests/storage.test.cjs` - backup validation, inventory, and accounting tests
@@ -317,7 +319,7 @@ Transaction forms require an explicit click on their save or record button; Ente
 not save a transaction. Multiline fields keep their normal behavior.
 Products must exist in the catalogue and have available stock across all locations. The POS
 deducts from the product's default location first, then the others.
-The screen uses a dark layout with a sticky checkout panel on wide screens, and item cards with a
+The screen uses the shared light theme with a sticky checkout panel on wide screens, and item cards with a
 sticky total bar on small screens. An optional tax rate (default 0%) is added to the total and
 stored on the receipt; tax is excluded from sales revenue.
 The cart total updates as items and quantities change. Cash,
@@ -367,7 +369,7 @@ available for payment cannot be entered as manual payments. To avoid a duplicate
 check unlinked account payments before recording a later payment against the invoice.
 If the entered number partially matches existing invoices, choose a result or explicitly
 confirm that the entered number is an unlinked payment.
-The dark Payment Receipt screen has Cash, Card, Crypto, and Bank Transfer tabs. Cash can record
+The Payment Receipt screen has Cash, Card, Crypto, and Bank Transfer tabs. Cash can record
 the amount tendered and a drawer reference. Card keeps the cardholder name, Credit/Debit type,
 terminal reference, and last four digits only; the full number, expiry, and CVC are never saved
 and no card is charged. Crypto requires a wallet ID and network, and fills the crypto amount from
