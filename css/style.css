@@ -32,9 +32,11 @@
   --border-strong: #2a3552;
   --text: #e6eaf5;
   --muted: #94a3b8;
-  --primary: #3b82f6;
-  --primary-dark: #60a5fa;
-  --primary-rgb: 59, 130, 246;
+  --primary: #a78bfa;
+  --primary-dark: #c4b5fd;
+  --primary-rgb: 167, 139, 250;
+  --button-primary: #6d4ed1;
+  --button-hover: #7659d8;
   --red: #f87171;
   --yellow: #fbbf24;
   --warning-text: #fde68a;
@@ -93,6 +95,7 @@ button, input, select, textarea { font: inherit; }
 }
 .sales-menu[open] > .nav-toggle .sales-expand-icon { transform: rotate(45deg); }
 .nav-item:not(.nav-item-placeholder):hover, .nav-item.active, .nav-toggle:hover { color: var(--primary); background: rgba(var(--primary-rgb), .10); }
+:root[data-theme="dark"] .nav-item.active { color: #fff; background: var(--button-primary); }
 .nav-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .nav-item-placeholder { cursor: not-allowed; opacity: .7; }
 .nav-item[hidden], #salesMenu[hidden], #endOfDayBtn[hidden] { display: none; }
@@ -398,6 +401,7 @@ tbody tr:hover { background: var(--bg-soft); }
 .btn-secondary { background: var(--panel); color: var(--text); border-color: var(--border-strong); }
 .btn-secondary:hover { background: var(--bg-soft); }
 .btn-danger { background: var(--danger-button); } .btn-danger:hover { background: #b91c1c; }
+:root[data-theme="dark"] :is(.nav-item, .nav-toggle, .btn):focus-visible { outline: 2px solid var(--primary-dark); outline-offset: 2px; }
 .btn-icon { width: 36px; padding: 6px; }
 .btn-icon svg { width: 18px; height: 18px; }
 .btn-icon-delete { color: var(--red); }
