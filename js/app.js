@@ -494,7 +494,6 @@ window.addEventListener("storage",(event)=>{
       (event.key === AUTH_SESSION_PERSIST_KEY || event.key === null)) location.reload();
 });
 document.addEventListener("DOMContentLoaded",()=>{
-  initTheme();
   document.getElementById("logoutBtn").addEventListener("click",logOut);
   document.getElementById("overviewProfile").addEventListener("click",()=>{
     navigate(currentTab === "profile" ? profileReturnTab : "profile");

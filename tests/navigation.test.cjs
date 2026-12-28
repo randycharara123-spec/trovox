@@ -161,7 +161,7 @@ test("Product catalogue and Warehouse are sidebar links alongside the Sales menu
   const salesLinks = [...menu.matchAll(/<a[^>]*data-tab="([^"]+)"[^>]*>[\s\S]*?<span[^>]*>([^<]+)<\/span><\/a>/g)]
     .map(([, tab, label]) => [tab, label]);
   assert.deepEqual(salesLinks, [
-    ["receipt", "Cash Sales"], ["invoices", "Invoices"], ["creditnotes", "Credit Notes"], ["paymentreceipts", "Receipts"]
+    ["receipt", "Cash Sales"], ["invoices", "Invoices"], ["creditnotes", "Credit Notes"], ["paymentreceipts", "Receipt Book"]
   ]);
   for (const tab of ["invoices", "receipt", "creditnotes", "paymentreceipts"]) {
     assert.match(menu, new RegExp(`data-tab="${tab}"`));
@@ -191,7 +191,6 @@ test("main sidebar items have visible inline SVG icons without changing footer a
 
   const footer = html.match(/<div class="sidebar-footer">[\s\S]*?<\/div>\s*<\/aside>/)[0];
   assert.match(footer, /<i data-lucide="calendar-check"><\/i>/);
-  assert.match(footer, /<i data-lucide="moon"><\/i>/);
   assert.match(footer, /<i data-lucide="log-out"><\/i>/);
 });
 

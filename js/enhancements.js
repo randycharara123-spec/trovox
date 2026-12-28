@@ -1,18 +1,3 @@
-function initTheme() {
-  const saved = localStorage.getItem("supermart-theme") || "light";
-  document.documentElement.dataset.theme = saved;
-  updateThemeLabel();
-  document.getElementById("themeToggle").addEventListener("click", () => {
-    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem("supermart-theme", next);
-    updateThemeLabel();
-  });
-}
-function updateThemeLabel() {
-  const dark = document.documentElement.dataset.theme === "dark";
-  document.getElementById("themeLabel").textContent = dark ? "Light Mode" : "Dark Mode";
-}
 function exportDB() {
   let url;
   try {
