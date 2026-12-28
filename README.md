@@ -341,22 +341,26 @@ available for payment cannot be entered as manual payments. To avoid a duplicate
 check unlinked account payments before recording a later payment against the invoice.
 If the entered number partially matches existing invoices, choose a result or explicitly
 confirm that the entered number is an unlinked payment.
-The payment section offers Cash, Card, Check, Bank transfer, and Crypto methods.
-Crypto requires a wallet ID and network; Check requires the bank name and check number. Bank and check
-references are optional for bank transfers; Card accepts only optional last four digits.
-Do not enter full card numbers or security codes. Notes and an authorized person's typed
-name in the Authorized Online Signature field are recorded; the typed signature is not verified. Payment processing occurs separately
-from this local record.
+The dark Payment Receipt screen has Cash, Card, Crypto, and Bank Transfer tabs. Cash can record
+the amount tendered and a drawer reference. Card keeps the cardholder name, Credit/Debit type,
+terminal reference, and last four digits only; the full number, expiry, and CVC are never saved
+and no card is charged. Crypto requires a wallet ID and network, and fills the crypto amount from
+a Coinbase rate (USDT/USDC assume par in USD when the rate is unavailable). Bank Transfer has an
+optional rail, bank, account, reference, settlement date, and a status. Pending or failed
+transfers do not reduce invoice or customer balances or count at End of Day; use **Mark cleared**
+or **Mark failed** in the history. Older Check payments remain readable. Notes and an authorized
+person's typed name in the Authorized Signature field are recorded; the typed signature is not
+verified. Payment processing occurs separately from this local record.
 Payments cannot exceed the remaining invoice balance; fully settled invoices become Paid.
-The receipt shows whether each payment leaves a partial balance or fully settles the invoice.
-Checks and bank transfers can include an optional JPEG, PNG, or WebP image up to 1 MB.
+The screen shows Paid in Full, Partial Payment, or Unpaid as the amount changes.
+Bank transfers can include an optional JPEG, PNG, or WebP image up to 1 MB.
 These images are stored unencrypted in browser storage, included in backups, and can be
 downloaded from the receipt log; they are not included in printouts or shared messages.
 Browser storage is limited, so saving may fail if there is not enough space.
 Legacy unlinked account payments are not allocated to invoices, so check the customer's
 account before recording another payment. Existing unlinked payment receipts also appear
-in the Receipts log. Save and print / PDF saves first and opens the browser print dialog;
-choose its PDF destination to save a PDF. Existing receipts can also be printed or saved
+in the Receipts log. Save and Print saves first and opens the browser print dialog (tick
+**Skip printing** to only save); choose its PDF destination to save a PDF. Existing receipts can also be printed or saved
 as PDF from the log. Printed receipts and WhatsApp/email drafts include entered payment
 details and notes. Sharing opens the external app and requires confirmation.
 Receipt data is stored locally and included in backups.

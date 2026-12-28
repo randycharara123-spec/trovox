@@ -357,7 +357,7 @@ function editCreditNote(id = "") {
         DB.creditNotes.push(note);
       }
       const invoice = selectedInvoice && DB.invoices.find((entry) => entry.id === selectedInvoice.id);
-      if (!asDraft && invoice && DB.receipts.some((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id) &&
+      if (!asDraft && invoice && DB.receipts.some((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id && isClearedPayment(receipt)) &&
           invoiceBalanceCents(invoice) === 0) invoice.status = "Paid";
       saveDB();
     } catch (error) {

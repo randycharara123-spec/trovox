@@ -37,7 +37,8 @@ test("End of Day does not export a backup; separate export remains available", a
     },
     setTimeout(callback) { callback(); },
     openModal() { modalCount++; },
-    toast(message, type) { errors.push({ message, type }); }
+    toast(message, type) { errors.push({ message, type }); },
+    isClearedPayment: () => true
   });
   for (const file of ["enhancements.js", "endofday.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file), "utf8"), context);
@@ -519,7 +520,8 @@ test("daily report prints the displayed cash and restores print mode", () => {
       body: { classList: { add: (value) => classes.add(value), remove: (value) => classes.delete(value) } }
     },
     window: { print() { printState = { active: classes.has("printing-end-of-day"), cash: element("eodCountedPrint").textContent, diff: element("eodDiscrepancy").textContent }; } },
-    openModal(title, body) { markup = body; }, toast() {}, console
+    openModal(title, body) { markup = body; }, toast() {}, console,
+    isClearedPayment: () => true
   });
   context.DB.invoices = [];
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/endofday.js"), "utf8"), context);

@@ -1,6 +1,11 @@
+const PAYMENT_METHODS = [["Cash", "Cash"], ["Card", "Card"], ["Crypto", "Crypto"], ["Bank transfer", "Bank Transfer"]];
+const CRYPTO_ASSETS = [["USDT", "₮"], ["USDC", "$"], ["BTC", "₿"], ["ETH", "Ξ"]];
+const TRANSFER_RAILS = ["ACH", "Wire", "SEPA", "Local Transfer"];
+
 function paymentReceiptFields(receipt) {
   const invoice = receipt.invoiceId ? DB.invoices.find((entry) => entry.id === receipt.invoiceId) : null;
   const currency = receipt.currency || invoice?.currency || "USD";
+  const cleared = isClearedPayment(receipt);
   return [
     ["Receipt number", receipt.number],
     ["Date", formatDate(receipt.date)],
@@ -17,17 +22,29 @@ function paymentReceiptFields(receipt) {
       ["Amount payable", money(receipt.amountPayable, currency)]
     ] : []),
     ["Amount paid", money(receipt.amount, currency)],
-    ...(receipt.kind === "invoicePayment" ? [["Balance due", money(receipt.balanceDue, currency)],
-      ["Settlement status", receipt.balanceDue === 0 ? "Fully settled" : "Partial"]] : []),
+    ...(receipt.kind === "invoicePayment" ? [["Balance due", money(cleared ? receipt.balanceDue : receipt.amountPayable, currency)],
+      ["Settlement status", !cleared ? "Not settled" : receipt.balanceDue === 0 ? "Fully settled" : "Partial"]] : []),
     ["Payment method", receipt.paymentMethod],
+    ["Cash tendered", receipt.cashTendered != null ? money(receipt.cashTendered, currency) : ""],
+    ["Cash drawer / register", receipt.drawerReference],
+    ["Cardholder name", receipt.cardholderName],
+    ["Card type", receipt.cardType],
+    ["Card last 4 digits", receipt.cardLast4],
+    ["Authorization / terminal ref", receipt.authReference],
+    ["Cryptocurrency", receipt.cryptoAsset],
+    ["Crypto amount", receipt.cryptoAmount],
+    ["Exchange rate", receipt.cryptoRate ? `1 ${receipt.cryptoAsset} = ${money(receipt.cryptoRate, currency)}` : ""],
+    ["Network", receipt.cryptoNetwork],
+    ["Wallet ID", receipt.cryptoAddress],
+    ["Transaction hash", receipt.transactionHash],
+    ["Transfer rail", receipt.transferRail],
     ["Bank name", receipt.bankName],
     ["Bank account", receipt.bankAccount],
     ["Payment reference", receipt.bankReference],
+    ["Settlement date", formatDate(receipt.settlementDate)],
+    ["Transfer status", receipt.transferStatus],
     ["Check reference", receipt.checkReference],
     ["Check number", receipt.checkNumber],
-    ["Card last 4 digits", receipt.cardLast4],
-    ["Wallet ID", receipt.cryptoAddress],
-    ["Network", receipt.cryptoNetwork],
     ["Notes", receipt.notes],
     ["Authorized online signature", receipt.signature]
   ].filter(([, value]) => value != null && value !== "");
@@ -50,17 +67,20 @@ function createInvoicePayment(data) {
   if (!customer || (invoice && customer.name.trim().toLowerCase() !== invoice.customer.trim().toLowerCase())) {
     throw new Error("Select the account matching the invoice customer.");
   }
+  const isDate = (value) => {
+    const parsed = new Date(`${value}T00:00:00.000Z`);
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  };
   const date = data.date;
-  const parsedDate = new Date(`${date}T00:00:00.000Z`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsedDate.getTime()) ||
-      parsedDate.toISOString().slice(0, 10) !== date || (invoice && date < invoice.date)) {
-    throw new Error("Payment date must be valid and not before the invoice date.");
-  }
-  if (!["Cash", "Card", "Crypto", "Check", "Bank transfer", "Other"].includes(data.paymentMethod)) throw new Error("Choose a valid payment method.");
-  const amount = Number(data.amount), cents = Math.round(amount * 100);
-  if (!Number.isSafeInteger(cents) || cents < 1 || Math.abs(amount * 100 - cents) > 1e-7) {
-    throw new Error("Enter a valid payment amount.");
-  }
+  if (!isDate(date) || (invoice && date < invoice.date)) throw new Error("Payment date must be valid and not before the invoice date.");
+  const method = data.paymentMethod;
+  if (!PAYMENT_METHODS.some(([value]) => value === method)) throw new Error("Choose a valid payment method.");
+  const toCents = (value) => {
+    const number = Number(value), cents = Math.round(number * 100);
+    return Number.isSafeInteger(cents) && cents >= 1 && Math.abs(number * 100 - cents) <= 1e-7 ? cents : 0;
+  };
+  const cents = toCents(data.amount);
+  if (!cents) throw new Error("Enter a valid payment amount.");
   const payable = invoice ? invoiceBalanceCents(invoice) : null;
   if (invoice && (!Number.isSafeInteger(payable) || !Number.isSafeInteger(Math.round(invoice.total * 100)) ||
       Math.abs(invoice.total * 100 - Math.round(invoice.total * 100)) > 1e-7)) {
@@ -74,30 +94,52 @@ function createInvoicePayment(data) {
     if (text.length > limit) throw new Error("Payment details are too long.");
     return text;
   };
-  const bank = data.paymentMethod === "Bank transfer";
-  const cardLast4 = data.paymentMethod === "Card" ? optionalText(data.cardLast4, 4) : "";
-  if (cardLast4 && !/^[0-9]{4}$/.test(cardLast4)) throw new Error("Enter exactly four card digits.");
-  const cryptoAddress = data.paymentMethod === "Crypto" ? optionalText(data.cryptoAddress, 200) : "";
-  const cryptoNetwork = data.paymentMethod === "Crypto" ? optionalText(data.cryptoNetwork, 100) : "";
-  const checkBankName = data.paymentMethod === "Check" ? optionalText(data.bankName, 100) : "";
-  const checkNumber = data.paymentMethod === "Check" ? optionalText(data.checkNumber, 100) : "";
-  if (data.paymentMethod === "Crypto" && !cryptoAddress) throw new Error("Wallet ID is required.");
-  if (data.paymentMethod === "Crypto" && !cryptoNetwork) throw new Error("Crypto network is required.");
-  if (data.paymentMethod === "Check" && (!checkBankName || !checkNumber)) throw new Error("Bank name and check number are required.");
-  const attachment = ["Check", "Bank transfer"].includes(data.paymentMethod) ? data.attachment || "" : "";
-  if (attachment && !validReceiptAttachment(attachment)) throw new Error("Invalid payment attachment.");
+  const details = {};
+  if (method === "Cash") {
+    if (data.cashTendered) {
+      const tendered = toCents(data.cashTendered);
+      if (!tendered || tendered < cents) throw new Error("Cash tendered cannot be less than the amount paid.");
+      details.cashTendered = tendered / 100;
+    }
+    details.drawerReference = optionalText(data.drawerReference, 100);
+  } else if (method === "Card") {
+    const cardLast4 = optionalText(data.cardLast4, 4);
+    if (cardLast4 && !/^[0-9]{4}$/.test(cardLast4)) throw new Error("Enter exactly four card digits.");
+    Object.assign(details, { cardLast4, cardholderName: optionalText(data.cardholderName, 100),
+      cardType: ["Credit", "Debit"].includes(data.cardType) ? data.cardType : "",
+      authReference: optionalText(data.authReference, 100) });
+  } else if (method === "Crypto") {
+    Object.assign(details, { cryptoAddress: optionalText(data.cryptoAddress, 200),
+      cryptoNetwork: optionalText(data.cryptoNetwork, 100),
+      cryptoAsset: CRYPTO_ASSETS.some(([asset]) => asset === data.cryptoAsset) ? data.cryptoAsset : "",
+      transactionHash: optionalText(data.transactionHash, 200) });
+    if (!details.cryptoAddress) throw new Error("Wallet ID is required.");
+    if (!details.cryptoNetwork) throw new Error("Crypto network is required.");
+    details.cryptoAmount = optionalText(data.cryptoAmount, 40);
+    if (details.cryptoAmount && !(Number(details.cryptoAmount) > 0)) throw new Error("Enter a valid crypto amount.");
+    const rate = Number(data.cryptoRate);
+    if (details.cryptoAsset && Number.isFinite(rate) && rate > 0) details.cryptoRate = rate;
+  } else {
+    const transferStatus = data.transferStatus || "Cleared";
+    if (!TRANSFER_STATUSES.includes(transferStatus)) throw new Error("Choose a valid transfer status.");
+    if (data.settlementDate && !isDate(data.settlementDate)) throw new Error("Enter a valid settlement date.");
+    const attachment = data.attachment || "";
+    if (attachment && !validReceiptAttachment(attachment)) throw new Error("Invalid payment attachment.");
+    Object.assign(details, { transferStatus, attachment, settlementDate: data.settlementDate || "",
+      transferRail: TRANSFER_RAILS.includes(data.transferRail) ? data.transferRail : "",
+      bankName: optionalText(data.bankName, 100), bankAccount: optionalText(data.bankAccount, 100),
+      bankReference: optionalText(data.bankReference, 100) });
+  }
   return {
     id: uid("R"), number: nextDocumentNumber("RCT", DB.receipts), kind: invoice ? "invoicePayment" : "manualPayment",
     date, customer: customer.name, customerId: customer.id, invoiceNumber: invoice?.number || invoiceNumber,
     ...(invoice ? { invoiceId: invoice.id, invoiceDate: invoice.date, invoiceTotal: invoice.total,
       amountPayable: payable / 100, balanceDue: (payable - cents) / 100, invoiceTaxAmount: invoice.taxAmount || 0 } : {}),
-    amount: cents / 100, paymentMethod: data.paymentMethod,
+    amount: cents / 100, paymentMethod: method,
     currency: invoice?.currency || "USD",
     customerEmail: invoice?.customerEmail || customer.email || "", customerPhone: invoice?.customerPhone || customer.phone || "",
-    bankName: bank ? optionalText(data.bankName, 100) : checkBankName, bankAccount: bank ? optionalText(data.bankAccount, 100) : "",
-    bankReference: bank ? optionalText(data.bankReference, 100) : "",
-    checkReference: bank ? optionalText(data.checkReference, 100) : "", cardLast4, cryptoAddress, cryptoNetwork, checkNumber,
-    attachment, notes: optionalText(data.notes, 2000), signature
+    bankName: "", bankAccount: "", bankReference: "", ...details,
+    notes: optionalText(data.notes, 2000), signature
   };
 }
 
@@ -115,107 +157,263 @@ function readPaymentAttachment(file) {
 }
 
 function printPaymentReceipt(receipt) {
+  const cleared = isClearedPayment(receipt);
   const fields = paymentReceiptFields(receipt).filter(([label]) => label !== "Authorized online signature" &&
     (receipt.kind !== "invoicePayment" || !["Amount payable", "Amount paid", "Balance due"].includes(label)));
   const currency = receipt.currency || DB.invoices.find((invoice) => invoice.id === receipt.invoiceId)?.currency || "USD";
-  const totals = receipt.kind === "invoicePayment" ? `<table><thead><tr><th>Amount payable</th><th>Amount paid</th><th>Balance due</th></tr></thead><tbody><tr><td>${escapeHTML(money(receipt.amountPayable, currency))}</td><td>${escapeHTML(money(receipt.amount, currency))}</td><td>${escapeHTML(money(receipt.balanceDue, currency))}</td></tr></tbody></table>` : "";
+  const totals = receipt.kind === "invoicePayment" ? `<table><thead><tr><th>Amount payable</th><th>Amount paid</th><th>Balance due</th></tr></thead><tbody><tr><td>${escapeHTML(money(receipt.amountPayable, currency))}</td><td>${escapeHTML(money(receipt.amount, currency))}</td><td>${escapeHTML(money(cleared ? receipt.balanceDue : receipt.amountPayable, currency))}</td></tr></tbody></table>` : "";
   document.getElementById("paymentReceiptPrint").innerHTML = `<h1>Payment receipt</h1><dl>${fields.map(([label, value]) => `<dt>${escapeHTML(label)}</dt><dd>${escapeHTML(value)}</dd>`).join("")}</dl>${totals}<section><h2>Authorized Online Signature</h2><p>${escapeHTML(receipt.signature || "")}</p><small>Typed name; not independently verified.</small></section>`;
   document.body.classList.add("printing-payment-receipt");
   try { window.print(); } finally { document.body.classList.remove("printing-payment-receipt"); }
+}
+
+// Pending transfers only count once they are marked cleared.
+function updateTransferStatus(id, status) {
+  const previous = JSON.parse(JSON.stringify(DB));
+  try {
+    const receipt = DB.receipts.find((entry) => entry.id === id);
+    if (!receipt || receipt.transferStatus !== "Pending Verification" || !["Cleared", "Failed / Returned"].includes(status)) {
+      throw new Error("Receipt not found.");
+    }
+    if (status === "Cleared" && receipt.kind === "invoicePayment") {
+      const invoice = DB.invoices.find((entry) => entry.id === receipt.invoiceId);
+      const payable = invoice?.status === "Sent" ? invoiceBalanceCents(invoice) : 0;
+      const cents = Math.round(receipt.amount * 100);
+      if (cents > payable) throw new Error("Payment cannot exceed the invoice balance due.");
+      receipt.amountPayable = payable / 100;
+      receipt.balanceDue = (payable - cents) / 100;
+      if (cents === payable) invoice.status = "Paid";
+    }
+    receipt.transferStatus = status;
+    saveDB();
+  } catch (error) {
+    DB = previous;
+    toast(error.message, "error");
+    return false;
+  }
+  return true;
+}
+
+function paymentSignatureDefault() {
+  if (typeof AUTH_USERNAME === "undefined" || !AUTH_USERNAME) return "";
+  return `${AUTH_USERNAME} — ${AUTH_ROLE === "admin" ? "Admin" : "Warehouse Keeper"}`;
+}
+
+function paymentMethodPanels() {
+  const field = (id, label, control, extra = "") =>
+    `<div class="field ${extra}"><label for="${id}" data-i18n="${label}">${label}</label>${control}</div>`;
+  const iconButton = (id, label, symbol) =>
+    `<button type="button" id="${id}" class="pr-icon-btn" aria-label="${label}" data-i18n-aria-label="${label}" title="${label}" data-i18n-title="${label}">${symbol}</button>`;
+  return `
+    <fieldset id="paymentCashFields" class="pr-panel"><legend data-i18n="Cash Payment">Cash Payment</legend>
+      <div class="pr-grid">
+        ${field("paymentCashTendered", "Cash tendered / received", `<input id="paymentCashTendered" name="cashTendered" type="number" min=".01" step=".01" inputmode="decimal" placeholder="0.00">`)}
+        ${field("paymentDrawerReference", "Cash drawer / register reference (optional)", `<input id="paymentDrawerReference" name="drawerReference" maxlength="100">`)}
+      </div>
+      <p class="pr-hint"><span data-i18n="Change due">Change due</span>: <output id="paymentChangeDue">—</output></p>
+    </fieldset>
+    <fieldset id="paymentCardFields" class="pr-panel" hidden disabled><legend data-i18n="Card Payment">Card Payment</legend>
+      ${field("paymentCardholder", "Cardholder name", `<input id="paymentCardholder" name="cardholderName" maxlength="100" autocomplete="off">`)}
+      <div class="field"><label for="paymentCardNumber" data-i18n="Card number">Card number</label>
+        <div class="pr-input-group"><input id="paymentCardNumber" inputmode="numeric" autocomplete="off" maxlength="23" placeholder="0000 0000 0000 0000">
+          <span id="paymentBrandVisa" class="pr-brand">VISA</span><span id="paymentBrandMastercard" class="pr-brand">Mastercard</span></div></div>
+      <input id="paymentCardLast4" name="cardLast4" type="hidden">
+      <div class="pr-pair">
+        ${field("paymentCardExpiry", "Expiry (MM/YY)", `<input id="paymentCardExpiry" inputmode="numeric" autocomplete="off" maxlength="5" pattern="(0[1-9]|1[0-2])/[0-9]{2}" placeholder="MM/YY">`)}
+        ${field("paymentCardCvc", "CVC / CVV", `<input id="paymentCardCvc" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{3,4}" placeholder="•••">`)}
+      </div>
+      <div class="pr-toggle" role="radiogroup" aria-label="Card type" data-i18n-aria-label="Card type">
+        ${["Credit", "Debit"].map((type) => `<label><input type="radio" name="cardType" value="${type}" ${type === "Credit" ? "checked" : ""}><span data-i18n="${type}">${type}</span></label>`).join("")}
+      </div>
+      ${field("paymentAuthReference", "Authorization / terminal ref", `<input id="paymentAuthReference" name="authReference" maxlength="100" autocomplete="off" placeholder="Authorization / Terminal Ref # (optional)" data-i18n-placeholder="Authorization / Terminal Ref # (optional)">`)}
+      <p class="pr-hint" data-i18n="Only the last 4 digits are saved. Expiry and CVC are never stored, and no card is charged.">Only the last 4 digits are saved. Expiry and CVC are never stored, and no card is charged.</p>
+    </fieldset>
+    <fieldset id="paymentCryptoFields" class="pr-panel" hidden disabled><legend data-i18n="Crypto Payment">Crypto Payment</legend>
+      <div class="pr-toggle pr-coins" role="radiogroup" aria-label="Cryptocurrency" data-i18n-aria-label="Cryptocurrency">
+        ${CRYPTO_ASSETS.map(([asset, icon]) => `<label><input type="radio" name="cryptoAsset" value="${asset}" ${asset === "USDT" ? "checked" : ""}><span><b class="pr-coin pr-coin-${asset.toLowerCase()}" aria-hidden="true">${icon}</b>${asset}</span></label>`).join("")}
+      </div>
+      <div class="pr-grid">
+        <div class="field"><label for="paymentCryptoNetwork"><span aria-hidden="true">⛓</span> <span data-i18n="Network">Network</span></label><select id="paymentCryptoNetwork" name="cryptoNetwork"></select></div>
+        <div class="field"><label for="paymentCryptoRate" data-i18n="Live exchange rate">Live exchange rate</label>
+          <div class="pr-input-group"><input id="paymentCryptoRate" readonly>${iconButton("paymentRateRefresh", "Refresh rate", "↻")}</div></div>
+      </div>
+      ${field("paymentCryptoAmount", "Crypto amount", `<input id="paymentCryptoAmount" name="cryptoAmount" type="number" min="0" step="any" inputmode="decimal" placeholder="0.00">`)}
+      <div class="field"><label for="paymentTransactionHash" data-i18n="Transaction hash">Transaction hash</label>
+        <div class="pr-input-group pr-mono"><input id="paymentTransactionHash" name="transactionHash" maxlength="200" autocomplete="off" spellcheck="false">${iconButton("paymentHashCopy", "Copy transaction hash", "⧉")}</div></div>
+      <div class="field"><label for="paymentCryptoAddress" data-i18n="Recipient wallet address">Recipient wallet address</label>
+        <div class="pr-input-group pr-mono">${iconButton("paymentAddressQR", "Show QR code", "▦")}<input id="paymentCryptoAddress" name="cryptoAddress" maxlength="200" autocomplete="off" spellcheck="false" required>${iconButton("paymentAddressCopy", "Copy wallet address", "⧉")}</div></div>
+      <div id="paymentQRCode" class="pr-qr" hidden></div>
+      <p class="pr-hint" data-i18n="Verify the currency, network and address. Crypto payments must be completed separately.">Verify the currency, network and address. Crypto payments must be completed separately.</p>
+    </fieldset>
+    <fieldset id="paymentBankFields" class="pr-panel" hidden disabled><legend data-i18n="Bank Transfer">Bank Transfer</legend>
+      <div class="pr-grid">
+        ${field("paymentTransferRail", "Transfer rail", `<select id="paymentTransferRail" name="transferRail">${TRANSFER_RAILS.map((rail) => `<option value="${rail}" data-i18n="${rail}">${rail}</option>`).join("")}</select>`)}
+        ${field("paymentBankName", "Bank name", `<input id="paymentBankName" name="bankName" maxlength="100">`)}
+        ${field("paymentBankAccount", "Account / IBAN / Routing", `<input id="paymentBankAccount" name="bankAccount" maxlength="100" autocomplete="off">`)}
+        ${field("paymentBankReference", "Wire / transfer reference number", `<input id="paymentBankReference" name="bankReference" maxlength="100">`)}
+        ${field("paymentSettlementDate", "Value / settlement date", `<input id="paymentSettlementDate" name="settlementDate" type="date" value="${now()}">`)}
+        ${field("paymentTransferStatus", "Transfer status", `<select id="paymentTransferStatus" name="transferStatus">${TRANSFER_STATUSES.map((status) => `<option value="${status}" data-i18n="${status}">${status}</option>`).join("")}</select>`)}
+        ${field("paymentBankAttachment", "Transfer slip (optional)", `<input id="paymentBankAttachment" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">`, "pr-full")}
+      </div>
+      <p class="pr-hint" data-i18n="Only cleared transfers reduce balances. Images are stored locally (JPEG, PNG or WebP, up to 1 MB).">Only cleared transfers reduce balances. Images are stored locally (JPEG, PNG or WebP, up to 1 MB).</p>
+    </fieldset>`;
+}
+
+function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) {
+  const element = (id) => document.getElementById(id);
+  const cardNumber = element("paymentCardNumber"), expiry = element("paymentCardExpiry");
+  const network = element("paymentCryptoNetwork"), address = element("paymentCryptoAddress");
+  const rateField = element("paymentCryptoRate"), cryptoAmount = element("paymentCryptoAmount"), qr = element("paymentQRCode");
+  let method = "Cash", asset = "USDT", rate = 0, rateCurrency = "", request = 0, editedAmount = false;
+
+  const updateDerived = () => {
+    const amount = getAmount(), tendered = Number(element("paymentCashTendered").value);
+    element("paymentChangeDue").textContent = tendered > 0 && amount > 0 && tendered >= amount
+      ? money(tendered - amount, getCurrency()) : "—";
+    if (method !== "Crypto" || editedAmount) return;
+    cryptoAmount.value = rate && amount > 0 ? (amount / rate).toFixed(["BTC", "ETH"].includes(asset) ? 8 : 2) : "";
+  };
+  const showRate = (value, note = "") => {
+    rate = value;
+    rateField.value = value ? `1 ${asset} = ${money(value, rateCurrency)} ${rateCurrency}${note}` : uiTranslate("Rate unavailable");
+    updateDerived();
+  };
+  async function loadRate() {
+    const current = ++request;
+    rateCurrency = getCurrency();
+    rate = 0;
+    editedAmount = false;
+    cryptoAmount.value = "";
+    rateField.value = uiTranslate("Loading rate…");
+    try {
+      if (typeof fetch !== "function") throw new Error("Network requests are unavailable.");
+      const response = await fetch(`https://api.coinbase.com/v2/prices/${asset}-${rateCurrency}/spot`, { signal: AbortSignal.timeout(10000) });
+      const value = Number((await response.json()).data?.amount);
+      if (!response.ok || !(value > 0)) throw new Error("Rate request failed.");
+      if (current === request) showRate(value);
+    } catch (error) {
+      if (current !== request) return;
+      console.error("Could not load the crypto rate.", error);
+      const par = ["USDT", "USDC"].includes(asset) && rateCurrency === "USD";
+      showRate(par ? 1 : 0, par ? ` (${uiTranslate("assumed par")})` : "");
+    }
+  }
+  const showQR = (visible) => {
+    const text = address.value.trim();
+    qr.hidden = !visible || !text || typeof ZXing === "undefined";
+    qr.innerHTML = qr.hidden ? "" : cryptoQRCodeSVG(text);
+  };
+  const setNetworks = () => {
+    network.innerHTML = CRYPTO_NETWORKS[asset].map((name) => `<option value="${name}">${name}</option>`).join("");
+    network.value = CRYPTO_NETWORKS[asset][0];
+  };
+  const copy = async (input) => {
+    if (!input.value.trim()) return;
+    try {
+      await navigator.clipboard.writeText(input.value.trim());
+      toast("Copied to clipboard", "success");
+    } catch (error) {
+      console.error("Could not copy.", error);
+      toast("Could not copy. Select and copy it manually.", "error");
+    }
+  };
+  cardNumber.addEventListener("input", () => {
+    const digits = cardNumber.value.replace(/\D/g, "").slice(0, 19);
+    cardNumber.value = digits.replace(/(.{4})(?=.)/g, "$1 ");
+    element("paymentCardLast4").value = digits.length >= 12 ? digits.slice(-4) : "";
+    cardNumber.setCustomValidity(digits && digits.length < 12 ? uiTranslate("Enter a complete card number.") : "");
+    element("paymentBrandVisa").setAttribute("data-active", String(digits.startsWith("4")));
+    element("paymentBrandMastercard").setAttribute("data-active", String(/^(5[1-5]|2[2-7])/.test(digits)));
+  });
+  expiry.addEventListener("input", () => {
+    const digits = expiry.value.replace(/\D/g, "").slice(0, 4);
+    expiry.value = digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
+  });
+  element("paymentCashTendered").addEventListener("input", updateDerived);
+  cryptoAmount.addEventListener("input", () => { editedAmount = cryptoAmount.value !== ""; updateDerived(); });
+  element("paymentRateRefresh").addEventListener("click", loadRate);
+  element("paymentHashCopy").addEventListener("click", () => copy(element("paymentTransactionHash")));
+  element("paymentAddressCopy").addEventListener("click", () => copy(address));
+  element("paymentAddressQR").addEventListener("click", () => showQR(qr.hidden));
+  address.addEventListener("input", () => showQR(!qr.hidden));
+  setNetworks();
+
+  form.addEventListener("change", (event) => {
+    const { name, value } = event.target;
+    if (name === "cryptoAsset") {
+      asset = value;
+      setNetworks();
+      loadRate();
+    }
+    if (name === "transferStatus") onMethodChange(method);
+    if (name !== "paymentMethod") return;
+    method = value;
+    for (const [id, entry] of [["paymentCashFields", "Cash"], ["paymentCardFields", "Card"],
+      ["paymentCryptoFields", "Crypto"], ["paymentBankFields", "Bank transfer"]]) {
+      const fieldset = element(id);
+      fieldset.hidden = method !== entry;
+      fieldset.disabled = method !== entry;
+    }
+    if (method === "Crypto") loadRate();
+    onMethodChange(method);
+  });
+  return {
+    update() {
+      if (method === "Crypto" && rateCurrency !== getCurrency()) loadRate();
+      else updateDerived();
+    },
+    rate: () => rate
+  };
 }
 
 function renderPaymentReceipts(container) {
   const invoices = DB.invoices.filter((invoice) => invoice.status === "Sent" && invoiceBalanceCents(invoice) > 0);
   const receipts = DB.receipts.filter((receipt) => receipt.kind !== "sale" && receipt.kind !== "return").slice().reverse();
   container.innerHTML = `
-    <div class="payment-receipt-intro">
-      <h2 data-i18n="Payment Receipt">Payment Receipt</h2>
-      <p class="muted" data-i18n="Choose an invoice to allocate payment, or enter a new number for an unlinked account payment.">Choose an invoice to allocate payment, or enter a new number for an unlinked account payment.</p>
-    </div>
-    <form id="invoicePaymentForm" class="payment-receipt-form" data-explicit-save>
-      <section class="panel payment-receipt-card" aria-labelledby="paymentInvoiceHeading">
-        <div class="panel-header payment-invoice-header"><h3 id="paymentInvoiceHeading" data-i18n="Invoice details">Invoice details</h3>
+    <div class="pr-screen">
+    <h2 class="pr-title" data-i18n="Payment Receipt">Payment Receipt</h2>
+    <form id="invoicePaymentForm" class="pr-form" data-explicit-save>
+      <section class="pr-card" aria-label="Receipt details" data-i18n-aria-label="Receipt details">
+        <div class="pr-meta">
+          <div class="field"><label for="paymentReceiptNumber" data-i18n="Receipt number">Receipt number</label>
+            <input id="paymentReceiptNumber" name="receiptNumber" value="${escapeHTML(nextDocumentNumber("RCT", DB.receipts))}" readonly></div>
+          <div class="field"><label for="paymentInvoiceSearch" data-i18n="Invoice number">Invoice number</label>
+            <input id="paymentInvoice" name="invoiceId" type="hidden">
+            <input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div>
+          <div class="field"><label for="paymentCustomerSearch" data-i18n="Customer">Customer</label>
+            <input id="paymentCustomerAccount" name="customerId" type="hidden">
+            <input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required>
+            <div id="paymentCustomerResults" class="receipt-product-results" role="listbox" aria-label="Search customers" data-i18n-aria-label="Search customers" hidden></div>
+            <span id="paymentCustomerSearchStatus" class="muted" role="status"></span></div>
           <div class="field"><label for="invoicePaymentDate" data-i18n="Date">Date</label><input id="invoicePaymentDate" name="date" type="date" value="${now()}" required></div>
         </div>
-        <div class="panel-body">
-          <div class="payment-reference-row">
-            <div class="field"><label for="paymentReceiptNumber" data-i18n="Receipt number">Receipt number</label>
-              <input id="paymentReceiptNumber" name="receiptNumber" value="${escapeHTML(nextDocumentNumber("RCT", DB.receipts))}" readonly></div>
-            <div class="field"><label for="paymentInvoiceSearch" data-i18n="Invoice number">Invoice number</label>
-              <input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div>
-          </div>
-          <div class="field payment-invoice-feedback">
-            <input id="paymentInvoice" name="invoiceId" type="hidden">
-            <div id="paymentInvoiceResults" class="receipt-product-results" aria-label="Matching invoices" data-i18n-aria-label="Matching invoices" hidden></div>
-            <label id="paymentManualChoice" class="payment-manual-choice" hidden><input id="paymentUseManual" type="checkbox"> <span data-i18n="Use this number for an unlinked account payment">Use this number for an unlinked account payment</span></label>
-            <span id="paymentInvoiceSearchStatus" class="muted" role="status"></span>
-            <span id="paymentAllocationStatus" class="muted" data-i18n="Without a selected invoice, this payment credits the customer account only.">Without a selected invoice, this payment credits the customer account only.</span>
-            <div id="paymentFoundInvoice" class="payment-balance" hidden><span data-i18n="Invoice found">Invoice found</span><strong id="paymentFoundInvoiceDetails"></strong></div>
-          </div>
-          <div class="payment-account-fields">
-            <div class="field"><label for="paymentCustomerSearch" data-i18n="Search customer">Search customer</label>
-              <input id="paymentCustomerAccount" name="customerId" type="hidden">
-              <input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required>
-              <div id="paymentCustomerResults" class="receipt-product-results" role="listbox" aria-label="Search customers" data-i18n-aria-label="Search customers" hidden></div>
-              <span id="paymentCustomerSearchStatus" class="muted" role="status"></span>
-            </div>
-          </div>
+        <div id="paymentInvoiceResults" class="receipt-product-results" aria-label="Matching invoices" data-i18n-aria-label="Matching invoices" hidden></div>
+        <label id="paymentManualChoice" class="payment-manual-choice" hidden><input id="paymentUseManual" type="checkbox"> <span data-i18n="Use this number for an unlinked account payment">Use this number for an unlinked account payment</span></label>
+        <span id="paymentInvoiceSearchStatus" class="muted" role="status"></span>
+        <span id="paymentAllocationStatus" class="muted" data-i18n="Without a selected invoice, this payment credits the customer account only.">Without a selected invoice, this payment credits the customer account only.</span>
+        <div id="paymentFoundInvoice" class="pr-found" hidden><span data-i18n="Invoice found">Invoice found</span><strong id="paymentFoundInvoiceDetails"></strong></div>
+      </section>
+      <div class="pr-tabs" role="radiogroup" aria-label="Payment method" data-i18n-aria-label="Payment method">
+        ${PAYMENT_METHODS.map(([value, label]) => `<label><input type="radio" name="paymentMethod" value="${value}" ${value === "Cash" ? "checked" : ""} required><span data-i18n="${label}">${label}</span></label>`).join("")}
+      </div>
+      <section class="pr-card">${paymentMethodPanels()}</section>
+      <section class="pr-card pr-footer">
+        <div class="pr-totals">
+          <div class="field"><label for="paymentInvoicePayable" data-i18n="Amount payable">Amount payable</label><output id="paymentInvoicePayable" class="pr-value">—</output></div>
+          <div class="field"><label for="invoicePaymentAmount"><span data-i18n="Paid">Paid</span> <span id="paymentAmountCurrency">(USD)</span></label><input id="invoicePaymentAmount" name="amount" type="number" min=".01" step=".01" inputmode="decimal" required></div>
+          <div class="field"><label for="paymentInvoiceBalance" data-i18n="Balance">Balance</label><output id="paymentInvoiceBalance" class="pr-value" aria-live="polite">—</output></div>
+          <strong id="paymentSettlementStatus" class="pr-badge" aria-live="polite">—</strong>
+        </div>
+        <div class="field"><label for="invoicePaymentSignature" data-i18n="Authorized Signature">Authorized Signature</label><input id="invoicePaymentSignature" name="signature" type="text" autocomplete="name" value="${escapeHTML(paymentSignatureDefault())}" placeholder="Type your full name" data-i18n-placeholder="Type your full name" aria-describedby="paymentSignatureHelp" required><span id="paymentSignatureHelp" class="muted" data-i18n="Typed name; not independently verified.">Typed name; not independently verified.</span></div>
+        <div class="field"><label for="paymentNotes" data-i18n="Notes">Notes</label><textarea id="paymentNotes" name="notes" rows="2" maxlength="2000"></textarea></div>
+        <label class="pr-skip"><input id="paymentSkipPrint" type="checkbox"> <span data-i18n="Skip printing">Skip printing</span></label>
+        <div class="pr-actions">
+          <button class="btn" type="submit" value="print"><span aria-hidden="true">⎙</span> <span data-i18n="Save and Print">Save and Print</span></button>
+          <button class="btn btn-secondary" id="paymentCancel" type="button" data-i18n="Cancel">Cancel</button>
         </div>
       </section>
-      <section class="panel payment-receipt-card" aria-labelledby="paymentDetailsHeading">
-        <div class="panel-header"><h3 id="paymentDetailsHeading" data-i18n="Payment details">Payment details</h3></div>
-        <div class="panel-body payment-details">
-          <fieldset class="payment-method"><legend data-i18n="Payment method">Payment method</legend>
-            <div class="pos-payment-options payment-method-options">
-              ${["Cash", "Card", "Check", "Bank transfer", "Crypto"].map((method) => `<label><input type="radio" name="paymentMethod" value="${method}" ${method === "Cash" ? "checked" : ""} required><span data-i18n="${method}">${method}</span></label>`).join("")}
-            </div>
-          </fieldset>
-          <fieldset id="paymentBankFields" class="payment-extra-fields form-grid" hidden disabled>
-            <legend data-i18n="Bank transfer details">Bank transfer details</legend>
-            <div class="field full"><label for="paymentBankAttachment" data-i18n="Transfer slip (optional)">Transfer slip (optional)</label><input id="paymentBankAttachment" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></div>
-            <p class="muted payment-note field full" data-i18n="Images are stored locally and included in backups (JPEG, PNG or WebP, up to 1 MB).">Images are stored locally and included in backups (JPEG, PNG or WebP, up to 1 MB).</p>
-            <details class="field full"><summary data-i18n="Additional bank details">Additional bank details</summary>
-            <div class="form-grid">
-            <div class="field"><label for="paymentBankName" data-i18n="Bank name">Bank name</label><input id="paymentBankName" name="bankName" maxlength="100"></div>
-            <div class="field"><label for="paymentBankAccount" data-i18n="Bank account">Bank account</label><input id="paymentBankAccount" name="bankAccount" maxlength="100"></div>
-            <div class="field"><label for="paymentBankReference" data-i18n="Payment reference">Payment reference</label><input id="paymentBankReference" name="bankReference" maxlength="100"></div>
-            <div class="field"><label for="paymentCheckReference" data-i18n="Check reference">Check reference</label><input id="paymentCheckReference" name="checkReference" maxlength="100"></div>
-            </div></details>
-          </fieldset>
-          <fieldset id="paymentCardFields" class="payment-extra-fields form-grid" hidden disabled>
-            <legend data-i18n="Card details">Card details</legend>
-            <div class="field"><label for="paymentCardLast4" data-i18n="Card last 4 digits (optional)">Card last 4 digits (optional)</label><input id="paymentCardLast4" name="cardLast4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off"></div>
-            <p class="muted" data-i18n="Do not enter a full card number or security code.">Do not enter a full card number or security code.</p>
-          </fieldset>
-          <fieldset id="paymentCryptoFields" class="payment-extra-fields form-grid" hidden disabled>
-            <legend data-i18n="Crypto details">Crypto details</legend>
-            <div class="field"><label for="paymentCryptoAddress" data-i18n="Wallet ID">Wallet ID</label><input id="paymentCryptoAddress" name="cryptoAddress" maxlength="200" autocomplete="off" required></div>
-            <div class="field"><label for="paymentCryptoNetwork" data-i18n="Network">Network</label><input id="paymentCryptoNetwork" name="cryptoNetwork" maxlength="100" required></div>
-            <p class="muted" data-i18n="Crypto payments must be completed separately.">Crypto payments must be completed separately.</p>
-          </fieldset>
-          <fieldset id="paymentCheckFields" class="payment-extra-fields form-grid" hidden disabled>
-            <legend data-i18n="Check details">Check details</legend>
-            <div class="field"><label for="paymentCheckBankName" data-i18n="Bank name">Bank name</label><input id="paymentCheckBankName" name="bankName" maxlength="100" required></div>
-            <div class="field"><label for="paymentCheckNumber" data-i18n="Check number">Check number</label><input id="paymentCheckNumber" name="checkNumber" maxlength="100" required></div>
-            <div class="field full"><label for="paymentCheckAttachment" data-i18n="Check image (optional)">Check image (optional)</label><input id="paymentCheckAttachment" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"></div>
-            <p class="muted payment-note field full" data-i18n="Images are stored locally and included in backups (JPEG, PNG or WebP, up to 1 MB).">Images are stored locally and included in backups (JPEG, PNG or WebP, up to 1 MB).</p>
-          </fieldset>
-          <div class="payment-amounts">
-            <div class="field"><label for="paymentInvoicePayable" data-i18n="Amount payable">Amount payable</label><output id="paymentInvoicePayable" class="payment-value">—</output></div>
-            <div class="field"><label for="invoicePaymentAmount"><span data-i18n="Amount paid">Amount paid</span> <span id="paymentAmountCurrency">(USD)</span></label><input id="invoicePaymentAmount" name="amount" type="number" min=".01" step=".01" required></div>
-            <div class="field"><label for="paymentInvoiceBalance" data-i18n="Balance due">Balance due</label><output id="paymentInvoiceBalance" class="payment-value" aria-live="polite">—</output>
-              <span class="muted payment-note"><span data-i18n="Settlement status">Settlement status</span>: <strong id="paymentSettlementStatus" aria-live="polite">—</strong></span></div>
-          </div>
-          <div class="payment-notes-signature">
-            <div class="field"><label for="paymentNotes" data-i18n="Notes">Notes</label><textarea id="paymentNotes" name="notes" rows="2" maxlength="2000"></textarea></div>
-            <div class="field"><label for="invoicePaymentSignature" data-i18n="Authorized Online Signature">Authorized Online Signature</label><input id="invoicePaymentSignature" name="signature" type="text" autocomplete="name" placeholder="Type your full name" data-i18n-placeholder="Type your full name" aria-describedby="paymentSignatureHelp" required><span id="paymentSignatureHelp" class="muted" data-i18n="Typed name; not independently verified.">Typed name; not independently verified.</span></div>
-          </div>
-          <p class="muted payment-note" data-i18n="Entered payment details and notes are included when printing or sharing this receipt.">Entered payment details and notes are included when printing or sharing this receipt.</p>
-        </div>
-      </section>
-      <div class="payment-receipt-actions"><button class="btn btn-secondary" type="submit" value="save" data-i18n="Save receipt">Save receipt</button><button class="btn" type="submit" value="print" data-i18n="Save and print / PDF">Save and print / PDF</button></div>
     </form>
-    <div class="panel payment-receipt-history"><div class="panel-header"><h2 data-i18n="Payment Receipt History">Payment Receipt History</h2></div><div class="panel-body">
+    <section class="pr-card pr-history"><h3 data-i18n="Payment Receipt History">Payment Receipt History</h3>
       <div class="table-wrap"><table><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Invoice">Invoice</th><th data-i18n="Customer">Customer</th><th data-i18n="Amount paid">Amount paid</th><th data-i18n="Balance due">Balance due</th><th data-i18n="Actions">Actions</th></tr></thead><tbody>
       ${receipts.map((receipt) => {
         const text = formatPaymentReceipt(receipt);
@@ -223,13 +421,15 @@ function renderPaymentReceipts(container) {
         const invoice = receipt.invoiceId ? DB.invoices.find((entry) => entry.id === receipt.invoiceId) : null;
         const email = invoice?.customerEmail || customer?.email || "";
         const currency = receipt.currency || invoice?.currency || "USD";
-        return `<tr><td>${escapeHTML(receipt.number)}</td><td>${escapeHTML(formatDate(receipt.date))}</td><td>${escapeHTML(receipt.invoiceNumber || "—")}</td><td>${escapeHTML(receipt.customer)}</td><td>${money(receipt.amount, currency)}</td><td>${receipt.kind === "invoicePayment" ? money(receipt.balanceDue, currency) : "—"}</td><td><div class="receipt-actions">
+        const balance = receipt.kind !== "invoicePayment" ? "—" : money(isClearedPayment(receipt) ? receipt.balanceDue : receipt.amountPayable, currency);
+        return `<tr><td>${escapeHTML(receipt.number)}${isClearedPayment(receipt) ? "" : ` <span class="pr-badge pr-badge-warn" data-i18n="${escapeHTML(receipt.transferStatus)}">${escapeHTML(receipt.transferStatus)}</span>`}</td><td>${escapeHTML(formatDate(receipt.date))}</td><td>${escapeHTML(receipt.invoiceNumber || "—")}</td><td>${escapeHTML(receipt.customer)}</td><td>${money(receipt.amount, currency)}</td><td>${balance}</td><td><div class="receipt-actions">
+          ${receipt.transferStatus === "Pending Verification" ? [["Cleared", "Mark cleared"], ["Failed / Returned", "Mark failed"]].map(([status, label]) => `<button type="button" class="btn btn-secondary btn-sm" data-transfer-status="${status}" data-transfer-id="${escapeHTML(receipt.id)}" data-i18n="${label}">${label}</button>`).join("") : ""}
           <button type="button" class="btn btn-secondary btn-sm" data-print-payment="${escapeHTML(receipt.id)}" data-i18n="Print / Save as PDF">Print / Save as PDF</button>
           ${receipt.attachment && validReceiptAttachment(receipt.attachment) ? `<a class="btn btn-secondary btn-sm" href="${escapeHTML(receipt.attachment)}" download="receipt-attachment" data-i18n="Download attachment">Download attachment</a>` : ""}
           <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(text)}" data-i18n="WhatsApp">WhatsApp</a>
           <a class="btn btn-secondary btn-sm" href="mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(`Receipt ${receipt.number}`)}&amp;body=${encodeURIComponent(text)}" data-i18n="Email">Email</a></div></td></tr>`;
       }).join("") || `<tr><td colspan="7" class="empty" data-i18n="No payment receipts yet">No payment receipts yet</td></tr>`}</tbody></table></div>
-    </div></div><div id="paymentReceiptPrint" class="payment-receipt-print"></div>`;
+    </section></div><div id="paymentReceiptPrint" class="payment-receipt-print"></div>`;
 
   const form = document.getElementById("invoicePaymentForm");
   const select = document.getElementById("paymentInvoice");
@@ -241,9 +441,15 @@ function renderPaymentReceipts(container) {
   const customerSearch = document.getElementById("paymentCustomerSearch");
   const customerResults = document.getElementById("paymentCustomerResults");
   const amount = document.getElementById("invoicePaymentAmount");
+  const transferStatus = document.getElementById("paymentTransferStatus");
+  let prefilled = "";
+  let method = "Cash";
   let activeCustomerIndex = -1;
   let displayedCustomers = [];
   let restoringCustomerFocus = false;
+  const methodInputs = setupPaymentMethodInputs(form, () => Number(amount.value),
+    () => DB.invoices.find((entry) => entry.id === select.value)?.currency || "USD",
+    (value) => { method = value; update(); });
   const sameCustomer = (customer, invoice) => customer && invoice &&
     customer.name.trim().toLowerCase() === invoice.customer.trim().toLowerCase();
   const matchingCustomers = () => {
@@ -294,7 +500,6 @@ function renderPaymentReceipts(container) {
   const update = () => {
     const invoice = DB.invoices.find((entry) => entry.id === select.value && entry.status === "Sent");
     const payable = invoice ? invoiceBalanceCents(invoice) : 0;
-    const paid = Number(amount.value);
     const found = document.getElementById("paymentFoundInvoice");
     found.hidden = !invoice;
     document.getElementById("paymentFoundInvoiceDetails").textContent = invoice
@@ -304,16 +509,22 @@ function renderPaymentReceipts(container) {
       ? "Payment will be allocated to this invoice."
       : knownInvoice ? "Select a matching unpaid invoice and its customer before saving."
         : "Without a selected invoice, this payment credits the customer account only.");
-    document.getElementById("paymentInvoicePayable").textContent = invoice ? money(payable / 100, invoice?.currency) : "—";
+    document.getElementById("paymentInvoicePayable").textContent = invoice ? money(payable / 100, invoice.currency) : "—";
     document.getElementById("paymentAmountCurrency").textContent = `(${invoice?.currency || "USD"})`;
-    const paidCents = Math.round(paid * 100);
+    const paid = Number(amount.value), paidCents = Math.round(paid * 100);
     const validPaid = Number.isFinite(paid) && paid >= 0 && Number.isSafeInteger(paidCents) &&
       Math.abs(paid * 100 - paidCents) <= 1e-7 && paidCents <= payable;
+    const uncleared = method === "Bank transfer" && transferStatus.value && transferStatus.value !== "Cleared"
+      ? transferStatus.value : "";
+    const applied = uncleared ? 0 : paidCents;
     document.getElementById("paymentInvoiceBalance").textContent = invoice && validPaid
-      ? money((payable - Math.round(paid * 100)) / 100, invoice.currency) : "—";
-    document.getElementById("paymentSettlementStatus").textContent = invoice && validPaid && paidCents > 0
-      ? uiTranslate(paidCents === payable ? "Fully settled" : "Partial") : "—";
+      ? money((payable - applied) / 100, invoice.currency) : "—";
+    const badge = document.getElementById("paymentSettlementStatus");
+    badge.textContent = uncleared ? uiTranslate(uncleared) : invoice && validPaid
+      ? uiTranslate(applied === payable ? "Paid in Full" : applied > 0 ? "Partial Payment" : "Unpaid") : "—";
+    badge.className = uncleared || (invoice && validPaid && applied < payable) ? "pr-badge pr-badge-warn" : "pr-badge";
     amount.max = invoice ? (payable / 100).toFixed(2) : "";
+    methodInputs.update();
   };
   const chooseInvoice = (invoice) => {
     search.value = invoice.number;
@@ -324,6 +535,10 @@ function renderPaymentReceipts(container) {
     useManual.checked = false;
     document.getElementById("paymentInvoiceSearchStatus").textContent = uiTranslate("Invoice found");
     setCustomer(DB.customers.find((entry) => sameCustomer(entry, invoice)));
+    if (!amount.value || amount.value === prefilled) {
+      prefilled = (invoiceBalanceCents(invoice) / 100).toFixed(2);
+      amount.value = prefilled;
+    }
     update();
   };
   search.addEventListener("input", () => {
@@ -402,16 +617,8 @@ function renderPaymentReceipts(container) {
   customerSearch.addEventListener("blur", () => {
     closeCustomerResults();
   });
-  form.addEventListener("change", (event) => {
-    if (event.target.name !== "paymentMethod") return;
-    for (const [id, method] of [["paymentBankFields", "Bank transfer"], ["paymentCardFields", "Card"],
-      ["paymentCryptoFields", "Crypto"], ["paymentCheckFields", "Check"]]) {
-      const fieldset = document.getElementById(id);
-      fieldset.hidden = event.target.value !== method;
-      fieldset.disabled = event.target.value !== method;
-    }
-  });
   amount.addEventListener("input", update);
+  document.getElementById("paymentCancel").addEventListener("click", () => navigate("paymentreceipts"));
   let saving = false;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -421,10 +628,9 @@ function renderPaymentReceipts(container) {
       return;
     }
     const data = Object.fromEntries(new FormData(form));
-    const fileInput = data.paymentMethod === "Check" ? document.getElementById("paymentCheckAttachment") :
-      data.paymentMethod === "Bank transfer" ? document.getElementById("paymentBankAttachment") : null;
-    const file = fileInput?.files?.[0];
-    const shouldPrint = event.submitter?.value === "print";
+    if (data.paymentMethod === "Crypto") data.cryptoRate = methodInputs.rate();
+    const file = data.paymentMethod === "Bank transfer" ? document.getElementById("paymentBankAttachment").files?.[0] : null;
+    const shouldPrint = event.submitter?.value === "print" && !document.getElementById("paymentSkipPrint").checked;
     saving = true;
     if (file) {
       form.inert = true;
@@ -447,7 +653,7 @@ function renderPaymentReceipts(container) {
     try {
       receipt = createInvoicePayment(data);
       DB.receipts.push(receipt);
-      if (receipt.balanceDue === 0) DB.invoices.find((invoice) => invoice.id === receipt.invoiceId).status = "Paid";
+      if (receipt.balanceDue === 0 && isClearedPayment(receipt)) DB.invoices.find((invoice) => invoice.id === receipt.invoiceId).status = "Paid";
       saveDB();
     } catch (error) {
       DB = previous;
@@ -466,6 +672,9 @@ function renderPaymentReceipts(container) {
     navigate("paymentreceipts");
     toast("Receipt saved", "success");
   }
+  container.querySelectorAll("[data-transfer-status]").forEach((button) => button.addEventListener("click", () => {
+    if (updateTransferStatus(button.dataset.transferId, button.dataset.transferStatus)) navigate("paymentreceipts");
+  }));
   container.querySelectorAll("[data-print-payment]").forEach((button) => button.addEventListener("click", () => {
     const receipt = DB.receipts.find((entry) => entry.kind !== "sale" && entry.kind !== "return" && entry.id === button.dataset.printPayment);
     if (!receipt) { toast("Receipt not found.", "error"); return; }
