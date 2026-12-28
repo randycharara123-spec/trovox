@@ -140,6 +140,19 @@ function buildCreditNote(data, items, invoiceId = "", editingId = "") {
   };
 }
 
+// Returned goods go back to the location they were sold from; cost is kept so profit can reverse it.
+function restockCreditNote(note) {
+  const invoice = note.invoiceId && DB.invoices.find((entry) => entry.id === note.invoiceId);
+  for (const item of note.items) {
+    const product = DB.products.find((entry) => entry.id === item.productId);
+    if (!product) continue;
+    const source = invoice?.items[item.invoiceLine];
+    const location = [source?.location, product.location].find((place) => PRODUCT_LOCATIONS.includes(place)) || "Store";
+    recordStockMovement(product, "Stock in", item.qty, note.date, location);
+    Object.assign(item, { location, cost: source?.cost ?? product.cost });
+  }
+}
+
 function editCreditNote(id = "") {
   const draft = id ? DB.creditNotes.find((note) => note.id === id && note.status === "Draft" && note.items) : null;
   if (id && !draft) { toast("Draft credit note not found.", "error"); return; }
@@ -154,7 +167,8 @@ function editCreditNote(id = "") {
         <div class="field"><label for="creditInvoice" data-i18n="Invoice">Invoice</label><select id="creditInvoice"><option value="" data-i18n="No invoice">No invoice</option>${invoices.map((invoice) => `<option value="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</option>`).join("")}</select></div>
         <div class="field"><label for="creditReason" data-i18n="Reason">Reason</label><input id="creditReason" name="reason"></div>
       </div>
-      <p class="muted" data-i18n="Credit notes do not change stock. Linked credits cannot exceed the remaining invoice quantities or value.">Credit notes do not change stock. Linked credits cannot exceed the remaining invoice quantities or value.</p>
+      <label><input id="creditRestock" name="restock" type="checkbox" checked> <span data-i18n="Return items to stock">Return items to stock</span></label>
+      <p class="muted" data-i18n="Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.">Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.</p>
     </section>
     <section class="invoice-section" aria-labelledby="creditItemsTitle"><h3 id="creditItemsTitle" data-i18n="Items">Items</h3>
       ${documentProductSearchMarkup()}
@@ -306,6 +320,7 @@ function editCreditNote(id = "") {
   });
   if (draft) {
     ["number", "customer", "date", "reason", "discountRate", "taxRate"].forEach((key) => { form.elements[key].value = draft[key] ?? ""; });
+    form.elements.restock.checked = draft.restock !== false;
     rows.innerHTML = "";
     if (draft.invoiceId) {
       selectedInvoice = invoices.find((invoice) => invoice.id === draft.invoiceId);
@@ -346,6 +361,8 @@ function editCreditNote(id = "") {
     const previous = JSON.parse(JSON.stringify(DB));
     try {
       const note = buildCreditNote(data, items, selectedInvoice?.id || "", id);
+      note.restock = form.elements.restock.checked;
+      if (!asDraft && note.restock) restockCreditNote(note);
       if (draft) {
         const index = DB.creditNotes.findIndex((entry) => entry.id === id && entry.status === "Draft");
         if (index < 0) throw new Error("Draft credit note is no longer available.");

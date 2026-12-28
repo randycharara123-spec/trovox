@@ -622,12 +622,20 @@ textarea { min-height: 90px; resize: vertical; }
 }
 .hidden { display: none !important; }
 .modal { width: min(680px, 100%); max-height: 90vh; overflow: auto; background: #161B22; border: 1px solid #30363D; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+@media screen {
+  .modal {
+    --text: #F0F6FC; --muted: #8B949E; --panel: #161B22; --bg-soft: #0D1117;
+    --border: #30363D; --border-strong: #30363D;
+    color: var(--text); color-scheme: dark;
+  }
+}
 .modal-header, .modal-footer { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 .modal-footer { justify-content: flex-end; flex-wrap: wrap; gap: 8px; border-top: 1px solid #30363D; border-bottom: 0; background: #161B22; }
 .eod-report-heading { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
 .eod-report-heading p { margin: 0 0 8px; }
 .eod-cash { margin-top: 16px; }
 .eod-print-only { display: none; }
+.modal:has(#eodProfit) table { min-width: 0; }
 [dir="rtl"] .modal-footer { justify-content: flex-end; }
 .modal-header h2 { margin: 0 auto 0 0; }
 .modal-print { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin-right: 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }

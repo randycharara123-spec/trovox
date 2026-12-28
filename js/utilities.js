@@ -144,6 +144,7 @@ function renderUtilities(container, page = "expenses") {
       <div class="field"><label data-i18n="Description">Description</label><input name="description" value="${escapeHTML(values.description || "")}" required></div><div class="field"><label data-i18n="Date">Date</label><input name="date" type="date" value="${escapeHTML(values.date || now())}" required></div>
       <div class="field"><label data-i18n="Category">Category</label><select name="category">${["Operations", "Utilities", "Payroll", "Marketing", "Other"].map((category) => `<option value="${category}" data-i18n="${category}" ${values.category === category ? "selected" : ""}>${category}</option>`).join("")}</select></div>
       <div class="field"><label data-i18n="Amount">Amount</label><input name="amount" type="number" min=".01" step=".01" value="${values.amount == null ? "" : escapeHTML(values.amount)}" required></div>
+      <div class="field"><label data-i18n="Paid from">Paid from</label><select name="paymentMethod">${[["Cash", "Cash drawer"], ["Bank", "Bank / other"]].map(([value, label]) => `<option value="${value}" data-i18n="${label}">${label}</option>`).join("")}</select></div>
     </form>`,`<button class="btn" id="saveExpenseBtn" data-i18n="Save">Save</button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
     document.getElementById("saveExpenseBtn").addEventListener("click",()=>{
       const form=document.getElementById("expenseForm");if(!form.reportValidity())return;
