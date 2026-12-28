@@ -122,6 +122,8 @@ estimated profit also subtracts item cost and expenses. An invoice settled by li
 payments becomes Paid and is included using its invoice date. Unlinked account payments
 and credit sale receipts do not change these figures or invoice status.
 Numbers are estimates, not an accounting ledger.
+Positive dashboard amounts are green, negative amounts are red, and costs and expenses are red.
+Zero amounts remain neutral except for costs and expenses.
 
 The header provides access to the signed-in user's local profile; select the
 avatar again or save the profile to return to the previous page. Overview also shows
