@@ -36,16 +36,18 @@ function showStockMove() {
         <span id="stockProductSearchEmpty" class="muted" role="status" data-i18n="No products found" hidden>No products found</span></div>
       <div class="field hidden" id="searchBarcodeScanner"><video id="searchBarcodeVideo" playsinline muted aria-label="Camera barcode preview" data-i18n-aria-label="Camera barcode preview"></video>
         <p id="searchBarcodeStatus" class="muted" role="status" data-i18n-live></p><button type="button" class="btn btn-secondary" id="stopSearchBarcodeScanner" data-i18n="Close scanner">Close scanner</button></div>
-      <div class="stock-movement-details">
-        <div id="stockItems"></div>
-        <div class="field stock-date"><label for="stockDate" data-i18n="Date">Date</label><input id="stockDate" name="date" type="date" value="${now()}" required></div>
-      </div>
-      <div class="field hidden" id="stockDestinationField"><label for="stockDestination" data-i18n="Destination location">Destination location</label><select id="stockDestination" name="destination">${PRODUCT_LOCATIONS.map((location) => `<option value="${location}" data-i18n="${location}" ${location === "Warehouse" ? "selected" : ""}>${location}</option>`).join("")}</select></div>
       <div class="stock-movement-controls">
+        <div class="field stock-date"><label for="stockDate" data-i18n="Date">Date</label><input id="stockDate" name="date" type="date" value="${now()}" required></div>
         <div class="field"><label for="stockType" data-i18n="Movement">Movement</label><select id="stockType" name="type"><option value="Stock in" data-i18n="Stock in">Stock in</option><option value="Stock out" data-i18n="Stock out">Stock out</option><option value="Transfer" data-i18n="Transfer">Transfer</option></select></div>
         <div class="field"><label for="stockLocation" data-i18n="Location">Location</label><select id="stockLocation" name="location">${PRODUCT_LOCATIONS.map((location) => `<option value="${location}" data-i18n="${location}">${location}</option>`).join("")}</select></div>
       </div>
-    </form>`, `<button class="btn" id="saveMoveBtn" data-i18n="Save">Save</button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
+      <div class="field hidden" id="stockDestinationField"><label for="stockDestination" data-i18n="Destination location">Destination location</label><select id="stockDestination" name="destination">${PRODUCT_LOCATIONS.map((location) => `<option value="${location}" data-i18n="${location}" ${location === "Warehouse" ? "selected" : ""}>${location}</option>`).join("")}</select></div>
+      <section class="stock-items-section" aria-labelledby="stockItemsHeading">
+        <h3 id="stockItemsHeading" data-i18n="Items">Items</h3>
+        <div id="stockItems"></div>
+        <button type="button" class="stock-quick-add" id="stockQuickAdd"><span aria-hidden="true">+</span> <span data-i18n="Add item">Add item</span></button>
+      </section>
+    </form>`, `<button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button><button class="btn" id="saveMoveBtn" data-i18n="Save">Save</button>`);
   const form = document.getElementById("stockForm");
   const typeInput = document.getElementById("stockType");
   const locationInput = document.getElementById("stockLocation");
@@ -57,8 +59,18 @@ function showStockMove() {
   let activeProductIndex = -1;
   const renderItems = () => {
     rows.innerHTML = items.map((item, index) => {
-      const available = productStockAt(DB.products.find((product) => product.id === item.productId), locationInput.value);
-      return `<div class="stock-item"><div class="stock-item-name"><strong>${escapeHTML(item.name)}</strong><button type="button" class="btn btn-secondary btn-sm" data-remove-stock-item="${index}" aria-label="Remove" data-i18n-aria-label="Remove" data-i18n="Remove">Remove</button></div><div class="field stock-item-quantity"><label for="stockQty${index}" data-i18n="Quantity">Quantity</label><input id="stockQty${index}" type="number" min="1" step="1" required value="${escapeHTML(item.qty)}" data-stock-qty="${index}" aria-label="Quantity (pieces)" data-i18n-aria-label="Quantity (pieces)"><span class="muted" data-i18n="Available stock: {{count}}" data-i18n-param-count="${available}">Available stock: ${available}</span></div></div>`;
+      const product = DB.products.find((entry) => entry.id === item.productId);
+      const available = productStockAt(product, locationInput.value);
+      return `<div class="stock-item">
+        <div class="stock-item-name"><strong>${escapeHTML(item.name)}</strong><span class="stock-item-barcode">${escapeHTML(product?.barcode || "—")}</span><span class="stock-available" data-i18n="Available stock: {{count}}" data-i18n-param-count="${available}">Available stock: ${available}</span></div>
+        <div class="stock-item-quantity">
+          <button type="button" data-stock-step="-1" data-stock-index="${index}" aria-label="${escapeHTML(uiTranslate("Decrease quantity for {{product}}", { product: item.name }))}">−</button>
+          <label class="sr-only" for="stockQty${index}" data-i18n="Quantity (pieces)">Quantity (pieces)</label>
+          <input id="stockQty${index}" type="number" min="1" step="1" required value="${escapeHTML(item.qty)}" data-stock-qty="${index}">
+          <button type="button" data-stock-step="1" data-stock-index="${index}" aria-label="${escapeHTML(uiTranslate("Increase quantity for {{product}}", { product: item.name }))}">+</button>
+        </div>
+        <button type="button" class="stock-remove" data-remove-stock-item="${index}" aria-label="${escapeHTML(uiTranslate("Remove {{product}}", { product: item.name }))}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></svg></button>
+      </div>`;
     }).join("") ||
       `<p class="stock-items-empty muted" data-i18n="No items yet">No items yet</p>`;
   };
@@ -171,12 +183,28 @@ function showStockMove() {
     if (event.target.matches("[data-stock-qty]")) items[Number(event.target.dataset.stockQty)].qty = event.target.value;
   });
   rows.addEventListener("click", (event) => {
+    const step = event.target.closest("[data-stock-step]");
+    if (step) {
+      const index = Number(step.dataset.stockIndex);
+      const item = items[index];
+      const quantity = Number(item?.qty);
+      const next = quantity + Number(step.dataset.stockStep);
+      if (!Number.isSafeInteger(quantity) || quantity < 1 || !Number.isSafeInteger(next)) {
+        toast("Quantity must be a valid whole number.", "error");
+        return;
+      }
+      if (next < 1) return;
+      item.qty = next;
+      document.getElementById(`stockQty${index}`).value = String(next);
+      return;
+    }
     const button = event.target.closest("[data-remove-stock-item]");
     if (!button) return;
     items.splice(Number(button.dataset.removeStockItem), 1);
     renderItems();
   });
   document.getElementById("addStockProduct").addEventListener("click", addSearch);
+  document.getElementById("stockQuickAdd").addEventListener("click", () => search.focus());
   typeInput.addEventListener("change", () => destinationField.classList.toggle("hidden", typeInput.value !== "Transfer"));
   locationInput.addEventListener("change", renderItems);
   setupProductBarcodeScanner(form, true, addBarcode);

@@ -29,7 +29,8 @@ function setup() {
     FormData: class { constructor(form) { return Object.entries(form.data); } },
     setTimeout(callback) { timers.push(callback); },
     setupProductBarcodeScanner(_form, _search, callback) { scan = callback; },
-    navigate(tab) { navigated = tab; }
+    navigate(tab) { navigated = tab; },
+    uiTranslate(text, values = {}) { return text.replace(/\{\{(\w+)\}\}/g, (_match, key) => values[key] ?? ""); }
   });
   const root = path.join(__dirname, "../js");
   for (const file of ["storage.js", "warehouse.js"]) vm.runInContext(fs.readFileSync(path.join(root, file), "utf8"), context);
@@ -46,7 +47,8 @@ function setup() {
     search(value) { element("productSearch").value = value; element("productSearch").input(); },
     select(id) { element("stockProductResults").click({ target: { closest() { return { dataset: { stockProduct: id } }; } } }); },
     quantity(index, value) { element("stockItems").input({ target: { matches: () => true, dataset: { stockQty: String(index) }, value } }); },
-    remove(index) { element("stockItems").click({ target: { closest() { return { dataset: { removeStockItem: String(index) } }; } } }); },
+    remove(index) { element("stockItems").click({ target: { closest(selector) { return selector === "[data-remove-stock-item]" ? { dataset: { removeStockItem: String(index) } } : null; } } }); },
+    step(index, value) { element("stockItems").click({ target: { closest(selector) { return selector === "[data-stock-step]" ? { dataset: { stockIndex: String(index), stockStep: String(value) } } : null; } } }); },
     save() { element("saveMoveBtn").click(); },
     runTimers() { timers.splice(0).forEach((callback) => callback()); },
     set failWrite(value) { failWrite = value; },
@@ -116,20 +118,40 @@ test("stock product results appear only for typed searches and support keyboard 
   assert.equal(results.hidden, true);
 });
 
-test("movement form places search first and controls after the quantity and date", () => {
+test("movement form places metadata before item rows and shows available stock", () => {
   const app = setup();
-  assert.ok(app.modal.indexOf('id="productSearch"') < app.modal.indexOf('id="stockItems"'));
-  assert.ok(app.modal.indexOf('id="stockItems"') < app.modal.indexOf('id="stockDate"'));
+  assert.ok(app.modal.indexOf('id="productSearch"') < app.modal.indexOf('id="stockDate"'));
   assert.ok(app.modal.indexOf('id="stockDate"') < app.modal.indexOf('id="stockType"'));
   assert.ok(app.modal.indexOf('id="stockType"') < app.modal.indexOf('id="stockLocation"'));
+  assert.ok(app.modal.indexOf('id="stockLocation"') < app.modal.indexOf('id="stockItems"'));
+  assert.match(app.modal, /id="stockQuickAdd"/);
   assert.match(app.modal, /id="productSearch"[^>]*>[\s\S]*class="pos-scan-button" id="scanSearchBarcode"[\s\S]*<\/button><\/div>\s*<button[^>]*id="addStockProduct"/);
   assert.match(app.modal, /id="stockDate" name="date" type="date"[^>]*required/);
   app.scan("00123");
-  assert.match(app.element("stockItems").innerHTML, /class="field stock-item-quantity"/);
+  assert.match(app.element("stockItems").innerHTML, /class="stock-item-quantity"/);
+  assert.match(app.element("stockItems").innerHTML, /class="stock-item-barcode">00123/);
   assert.match(app.element("stockItems").innerHTML, /Available stock: 42/);
   app.element("stockLocation").value = "Warehouse";
   app.element("stockLocation").change();
   assert.match(app.element("stockItems").innerHTML, /Available stock: 0/);
+});
+
+test("quantity stepper updates the movement and rejects invalid quantities", () => {
+  const app = setup();
+  app.scan("00123");
+  app.step(0, -1);
+  assert.equal(app.element("stockQty0").value, "");
+  app.step(0, 1);
+  assert.equal(app.element("stockQty0").value, "2");
+  app.step(0, -1);
+  assert.equal(app.element("stockQty0").value, "1");
+  app.quantity(0, "1.5");
+  app.step(0, 1);
+  assert.match(app.messages.at(-1), /valid whole number/);
+  app.quantity(0, "2");
+  app.step(0, 1);
+  app.save();
+  assert.equal(app.saved.stockMoves[0].items[0].qty, 3);
 });
 
 test("missing and duplicate barcodes, empty carts and failed saves never change stock", () => {
