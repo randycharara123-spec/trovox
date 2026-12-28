@@ -9,17 +9,24 @@ test("invoice and credit note actions sit beside their section headings and open
   const getElement = (id) => elements[id] ||= {
     innerHTML: "", addEventListener(type, handler) { this[type] = handler; }
   };
+  let activeModal = "", focused = "";
   const context = vm.createContext({
     console, localStorage: { getItem() { return null; } },
-    document: { addEventListener() {}, getElementById: getElement }
+    document: {
+      addEventListener() {}, getElementById: getElement,
+      querySelector(selector) {
+        return selector === `#modalBackdrop:not(.hidden) #${activeModal}Form #productSearch`
+          ? { focus() { focused = activeModal; } } : null;
+      }
+    }
   });
   for (const file of ["storage.js", "invoices.js", "creditnotes.js"]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../js", file), "utf8"), context);
   }
   const container = { innerHTML: "", querySelectorAll() { return []; }, querySelector() { return null; } };
   let called;
-  context.editInvoice = () => { called = "invoice"; };
-  context.editCreditNote = () => { called = "credit"; };
+  context.editInvoice = () => { called = activeModal = "invoice"; };
+  context.editCreditNote = () => { called = activeModal = "credit"; };
   for (const [render, heading, id, expected, label] of [
     ["renderInvoices", "Invoices", "addInvoiceBtn", "invoice", "Create Invoice"],
     ["renderCreditNotes", "Credit notes", "addCreditBtn", "credit", "Create Credit Note"]
@@ -33,7 +40,13 @@ test("invoice and credit note actions sit beside their section headings and open
     assert.doesNotMatch(getElement("topbarActions").innerHTML, new RegExp(`id="${id}"`));
     getElement(id).click();
     assert.equal(called, expected);
+    assert.equal(focused, expected);
   }
+  activeModal = "";
+  focused = "";
+  context.editInvoice = () => {};
+  getElement("addInvoiceBtn").click();
+  assert.equal(focused, "", "does not focus a stale or hidden form if creation fails");
   context.renderInvoices(container);
   assert.match(container.innerHTML, /badge-blue[^>]*data-i18n="\{\{count\}\} records"/);
   assert.match(container.innerHTML, /INV-1001/);

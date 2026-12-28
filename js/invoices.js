@@ -19,7 +19,10 @@ function renderInvoices(container) {
         <tr class="invoice-summary-row" id="invoice-summary-${index}" hidden><td colspan="7"><div class="invoice-summary"><strong data-i18n="Items">Items</strong><ul>${(invoice.items || []).map((item) => `<li><span>${escapeHTML(item.name)} &times; ${item.qty}</span><span>${money(item.qty * item.price, invoice.currency)}</span></li>`).join("")}</ul>${invoice.dueDate ? `<p><span data-i18n="Due date">Due date</span>: ${formatDate(invoice.dueDate)}</p>` : ""}<p><span data-i18n="Tax">Tax</span>: ${invoice.taxRate || 0}% &middot; <span data-i18n="Discount">Discount</span>: ${invoice.discountRate || 0}%</p></div></td></tr>`).join("") ||
         `<tr><td colspan="7" class="empty" data-i18n="No invoices yet">No invoices yet</td></tr>`}</tbody></table></div><p id="invoiceNoMatches" class="empty" data-i18n="No matching invoices" hidden>No matching invoices</p></div>
     </div>`;
-  document.getElementById("addInvoiceBtn").addEventListener("click", () => editInvoice());
+  document.getElementById("addInvoiceBtn").addEventListener("click", () => {
+    editInvoice();
+    document.querySelector("#modalBackdrop:not(.hidden) #invoiceForm #productSearch")?.focus();
+  });
   container.querySelectorAll("[data-edit-invoice]").forEach((button) => {
     button.addEventListener("click", () => editInvoice(button.dataset.editInvoice));
   });

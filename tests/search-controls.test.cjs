@@ -30,6 +30,7 @@ test("search clear control resets the value, dispatches input, and is added only
   };
   context.enhanceSearchInput(input);
   const wrapper = input.wrapper, button = wrapper.children[1];
+  assert.equal(input.focused, undefined, "enhancing an unfocused input does not steal focus");
   assert.equal(button.attrs["aria-label"], "Clear search");
   let prevented = false;
   button.events.pointerdown({ preventDefault() { prevented = true; } });
@@ -41,4 +42,26 @@ test("search clear control resets the value, dispatches input, and is added only
   assert.equal(input.focused, true);
   context.enhanceSearchInput(input);
   assert.equal(wrapper.children.length, 2);
+});
+
+test("enhancing an already focused search preserves focus", () => {
+  const document = {
+    addEventListener() {},
+    createElement() {
+      return {
+        children: [], classList: { contains() { return false; } },
+        setAttribute() {}, addEventListener() {},
+        appendChild(child) { this.children.push(child); child.parentElement = this; }
+      };
+    }
+  };
+  const input = {
+    isConnected: true, parentElement: { classList: { contains: () => false } },
+    before() {}, focus(options) { this.focusOptions = options; }
+  };
+  document.activeElement = input;
+  const context = vm.createContext({ document, uiTranslate: (value) => value });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/search-controls.js"), "utf8"), context);
+  context.enhanceSearchInput(input);
+  assert.equal(input.focusOptions.preventScroll, true);
 });

@@ -1,5 +1,6 @@
 function enhanceSearchInput(input) {
   if (!input.isConnected || !input.parentElement || input.parentElement.classList.contains("search-input-wrap")) return;
+  const wasFocused = document.activeElement === input;
   const wrapper = document.createElement("span");
   wrapper.className = "search-input-wrap";
   input.before(wrapper);
@@ -18,6 +19,7 @@ function enhanceSearchInput(input) {
     input.focus();
   });
   wrapper.appendChild(button);
+  if (wasFocused) input.focus({ preventScroll: true });
 }
 
 document.addEventListener("DOMContentLoaded", () => {
