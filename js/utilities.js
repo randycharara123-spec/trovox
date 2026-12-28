@@ -160,28 +160,35 @@ function renderUtilities(container, page = "expenses") {
     const initialDate = now();
     const suppliers = [...new Map(DB.products.map((product) => (product.supplier || "").trim())
       .filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b));
-    openModal("Register Purchase", `<form id="purchaseForm" data-explicit-save>
+    openModal("Record purchase", `<form id="purchaseForm" class="record-purchase-form" data-explicit-save>
       <input id="purchaseInvoiceImage" type="file" accept="image/*" capture="environment" class="hidden">
       <p id="purchaseScanStatus" class="muted" role="status" aria-live="polite" data-i18n-live></p>
       <div class="purchase-reference-row">
         <div class="field"><label for="purchaseInvoiceNumber" data-i18n="Invoice number">Invoice number</label>
-          <div class="document-scan-input"><input id="purchaseInvoiceNumber" name="invoiceNumber" required>
+          <div class="document-scan-input"><input id="purchaseInvoiceNumber" name="invoiceNumber" placeholder="e.g. INV-2026-041" data-i18n-placeholder="Invoice number example" required>
           <button type="button" class="document-scan-button" id="scanPurchaseInvoiceBtn" aria-label="Scan invoice" data-i18n-aria-label="Scan invoice" title="Invoice OCR runs in your browser. The image stays on this device; the OCR engine and English model are downloaded on first use." data-i18n-title="Invoice OCR runs in your browser. The image stays on this device; the OCR engine and English model are downloaded on first use."><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg?v=document-scan-1#scan"></use></svg></button></div></div>
-        <div class="field"><label for="purchaseVendor" data-i18n="Supplier">Supplier</label><input id="purchaseVendor" name="vendor" list="purchaseVendors" maxlength="200" autocomplete="off"><datalist id="purchaseVendors">${suppliers.map((name) => `<option value="${escapeHTML(name)}"></option>`).join("")}</datalist></div>
-        <div class="field"><span id="purchaseLocationLabel" data-i18n="Receiving location">Receiving location</span>
-          <input type="hidden" id="purchaseLocation" name="location" value="Store">
-          <button type="button" class="btn btn-secondary btn-sm purchase-location-toggle" id="purchaseLocationToggle" role="switch" aria-labelledby="purchaseLocationLabel" aria-describedby="purchaseLocationValue" aria-checked="false"><span id="purchaseLocationValue" data-i18n="Store">Store</span><span aria-hidden="true"> ⇄</span></button></div>
+        <div class="field"><label for="purchaseVendor" data-i18n="Supplier">Supplier</label>
+          <input type="hidden" id="purchaseSupplierId" name="supplierId">
+          <div class="purchase-control"><input id="purchaseVendor" name="vendor" list="purchaseVendors" placeholder="Supplier..." maxlength="200" autocomplete="off" required><datalist id="purchaseVendors">${suppliers.map((name) => `<option value="${escapeHTML(name)}"></option>`).join("")}</datalist><span class="purchase-control-chevron" aria-hidden="true">⌄</span></div></div>
+        <div class="field"><label for="purchaseLocation" data-i18n="Receiving location">Receiving location</label>
+          <div class="purchase-control purchase-location-control"><span class="purchase-store-icon" aria-hidden="true">▦</span><select id="purchaseLocation" name="location"><option value="Store" data-i18n="Store" selected>Store</option><option value="Warehouse" data-i18n="Warehouse">Warehouse</option></select><span class="purchase-control-chevron" aria-hidden="true">⌄</span></div></div>
       </div>
-      <div class="table-wrap purchase-items"><table><thead><tr>
+      <section class="purchase-items-card" aria-labelledby="purchaseItemsHeading">
+        <h3 id="purchaseItemsHeading" data-i18n="Items">Items</h3>
+        <div class="table-wrap purchase-items"><table><thead><tr>
         <th data-i18n="Barcode">Barcode</th><th data-i18n="Product">Product</th><th data-i18n="Quantity (packs)">Quantity (packs)</th>
         <th data-i18n="Pack size (units)">Pack size (units)</th><th data-i18n="Unit price per pack">Unit price per pack</th>
         <th data-i18n="Total">Total</th><th></th>
       </tr></thead><tbody id="purchaseItems">${purchaseLineHTML()}</tbody></table></div>
       <input type="hidden" id="productBarcode"><button type="button" id="scanProductBarcode" hidden></button>
       <div class="search-scanner hidden" id="barcodeScanner"><video id="barcodeVideo" playsinline muted aria-label="Camera barcode preview" data-i18n-aria-label="Camera barcode preview"></video><p id="barcodeStatus" class="muted" role="status" data-i18n-live></p><button type="button" class="btn btn-secondary" id="stopBarcodeScanner" data-i18n="Close scanner">Close scanner</button></div>
-      <button type="button" class="btn btn-secondary btn-sm" id="addPurchaseItem" data-i18n="Add item">Add item</button>
-      <p><strong data-i18n="Total">Total</strong>: <output id="purchaseTotal" aria-live="polite"></output></p>
-      <div class="field purchase-date"><label for="purchaseDate" data-i18n="Date">Date</label><input id="purchaseDate" name="date" type="date" value="${initialDate}" required></div>
+      <button type="button" class="purchase-add-item" id="addPurchaseItem" aria-label="Add item" data-i18n-aria-label="Add item"><span aria-hidden="true">+</span><span data-i18n="Add item">Add item</span></button>
+      </section>
+      <div class="purchase-footer-summary">
+        <div class="field purchase-date"><label for="purchaseDate" data-i18n="Purchase date">Purchase date</label>
+          <div class="purchase-control purchase-date-control"><span aria-hidden="true">▣</span><input id="purchaseDate" name="date" type="date" value="${initialDate}" required></div></div>
+        <div class="purchase-grand-total"><span data-i18n="Total">Total</span><output id="purchaseTotal" aria-live="polite">$0.00</output></div>
+      </div>
     </form>`, `<button class="btn" id="savePurchaseBtn" data-i18n="Save">Save</button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
     const form = document.getElementById("purchaseForm");
     const invoiceNumber = document.getElementById("purchaseInvoiceNumber");
@@ -190,14 +197,8 @@ function renderUtilities(container, page = "expenses") {
     const scanFile = document.getElementById("purchaseInvoiceImage");
     const scanStatus = document.getElementById("purchaseScanStatus");
     const locationInput = document.getElementById("purchaseLocation");
-    const locationButton = document.getElementById("purchaseLocationToggle");
-    const locationValue = document.getElementById("purchaseLocationValue");
-    locationButton.addEventListener("click", () => {
-      locationInput.value = locationInput.value === "Warehouse" ? "Store" : "Warehouse";
-      locationButton.setAttribute("aria-checked", String(locationInput.value === "Warehouse"));
-      locationValue.setAttribute("data-i18n", locationInput.value);
-      locationValue.textContent = uiTranslate(locationInput.value);
-    });
+    const vendorInput = document.getElementById("purchaseVendor");
+    const supplierIdInput = document.getElementById("purchaseSupplierId");
     let dateEdited = false;
     purchaseDate.addEventListener("input", () => { dateEdited = true; });
     purchaseDate.addEventListener("change", () => { dateEdited = true; });
@@ -250,8 +251,15 @@ function renderUtilities(container, page = "expenses") {
       let valid = true;
       items.querySelectorAll("tr").forEach((row) => {
         const quantity = Number(row.querySelector('[name="quantity"]').value);
+        const packSize = Number(row.querySelector('[name="packSize"]').value);
         const price = Number(row.querySelector('[name="unitPrice"]').value);
         const cents = Math.round(price * 100) * quantity;
+        let hint = null;
+        try { hint = row.querySelector(".purchase-units-hint"); } catch (error) { hint = null; }
+        if (hint) hint.textContent = Number.isSafeInteger(quantity) && quantity > 0 &&
+          Number.isSafeInteger(packSize) && packSize > 0
+          ? `${quantity * packSize} units`
+          : "";
         const rowValid = Number.isSafeInteger(quantity) && quantity > 0 &&
           Number.isFinite(price) && price > 0 && Math.abs(price * 100 - Math.round(price * 100)) < 1e-7 &&
           Number.isSafeInteger(cents);
@@ -318,6 +326,16 @@ function renderUtilities(container, page = "expenses") {
       updateTotal();
     });
     items.addEventListener("click", (event) => {
+      const step = event.target.closest(".purchase-step-down, .purchase-step-up");
+      if (step) {
+        const field = step.parentElement.querySelector("input");
+        const delta = step.classList.contains("purchase-step-up") ? 1 : -1;
+        const minimum = Number(field.min) || 1;
+        field.value = String(Math.max(minimum, (Number(field.value) || minimum) + delta));
+        updateTotal();
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
       const scan = event.target.closest("[data-scan-purchase-barcode]");
       if (scan) {
         scanRow = scan.closest("tr");
@@ -370,12 +388,51 @@ function renderUtilities(container, page = "expenses") {
     document.getElementById("savePurchaseBtn").addEventListener("click", () => {
       if (!form.reportValidity()) return;
       const data = Object.fromEntries(new FormData(form));
+      data.vendor = data.vendor?.trim() || "";
+      if (!data.vendor) {
+        toast("Supplier is required.", "error");
+        vendorInput.focus();
+        return;
+      }
+      const supplier = DB.customers.find((customer) =>
+        customer.name.trim().toLowerCase() === data.vendor.toLowerCase());
+      supplierIdInput.value = supplier?.id || "";
       const lines = [...items.querySelectorAll("tr")].map((row) => ({
         productId: row.querySelector('[name="productId"]').value,
         quantity: Number(row.querySelector('[name="quantity"]').value),
         packSize: Number(row.querySelector('[name="packSize"]').value),
         unitPrice: Number(row.querySelector('[name="unitPrice"]').value)
       }));
+      if (!lines.length || lines.some((line) => !line.productId ||
+          !Number.isSafeInteger(line.quantity) || line.quantity < 1 ||
+          !Number.isSafeInteger(line.packSize) || line.packSize < 1 ||
+          !Number.isFinite(line.unitPrice) || line.unitPrice <= 0)) {
+        toast("Enter at least one valid item.", "error");
+        return;
+      }
+      const grandTotal = lines.reduce((sum, line) =>
+        sum + Math.round(line.unitPrice * 100) * line.quantity, 0) / 100;
+      const purchasePayload = {
+        invoiceNumber: data.invoiceNumber.trim(),
+        supplierId: supplierIdInput.value,
+        receivingLocation: data.location,
+        purchaseDate: data.date,
+        items: [...items.querySelectorAll("tr")].map((row) => {
+          const lineProductId = row.querySelector('[name="productId"]').value;
+          const barcodeInput = row.querySelector('[name="barcode"]');
+          const barcode = barcodeInput?.value || "";
+          return {
+            id: barcode || lineProductId,
+            barcode,
+            productId: lineProductId,
+            productName: DB.products.find((product) => product.id === lineProductId)?.name || "",
+            quantityPacks: Number(row.querySelector('[name="quantity"]').value),
+            packSizeUnits: Number(row.querySelector('[name="packSize"]').value),
+            unitPricePerPack: Number(row.querySelector('[name="unitPrice"]').value)
+          };
+        }),
+        grandTotal
+      };
       const previous = JSON.parse(JSON.stringify(DB));
       try {
         recordPurchaseInvoice(data.invoiceNumber, data.date, lines, data.location, data.vendor);
@@ -527,13 +584,13 @@ function purchaseLineHTML() {
   const packSize = product.packSize || 1;
   const unitPrice = product.boxCost ?? product.cost * packSize;
   return `<tr>
-    <td><div class="document-scan-input"><input name="barcode" aria-label="Barcode" data-i18n-aria-label="Barcode" autocomplete="off" value="${escapeHTML(product.barcode || "")}"><button type="button" class="document-scan-button" data-scan-purchase-barcode aria-label="Scan barcode with camera" data-i18n-aria-label="Scan barcode with camera" title="Scan barcode with camera" data-i18n-title="Scan barcode with camera"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M8 9v6m3-6v6m3-6v6m2-6v6"/></svg></button></div></td>
-    <td><select name="productId" aria-label="Product" data-i18n-aria-label="Product" required>${DB.products.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)}</option>`).join("")}</select></td>
-    <td><input name="quantity" aria-label="Quantity (packs)" data-i18n-aria-label="Quantity (packs)" type="number" min="1" step="1" value="1" required></td>
-    <td><input name="packSize" aria-label="Pack size (units)" data-i18n-aria-label="Pack size (units)" type="number" min="1" step="1" value="${packSize}" required></td>
-    <td><input name="unitPrice" aria-label="Unit price per pack" data-i18n-aria-label="Unit price per pack" type="number" min=".01" step=".01" value="${unitPrice}" required></td>
-    <td><output></output></td>
-    <td><button type="button" class="btn btn-danger btn-sm purchase-remove" data-remove-purchase-item aria-label="Remove" data-i18n-aria-label="Remove" title="Remove" data-i18n-title="Remove">&times;</button></td>
+    <td class="purchase-mobile-top"><div class="document-scan-input purchase-control"><input name="barcode" aria-label="Barcode" data-i18n-aria-label="Barcode" autocomplete="off" value="${escapeHTML(product.barcode || "")}" tabindex="0"><button type="button" class="document-scan-button" data-scan-purchase-barcode aria-label="Scan barcode with camera" data-i18n-aria-label="Scan barcode with camera" title="Scan barcode with camera" data-i18n-title="Scan barcode with camera"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M8 9v6m3-6v6m3-6v6m2-6v6"/></svg></button></div></td>
+    <td class="purchase-mobile-product" data-label="Product"><select name="productId" aria-label="Product" data-i18n-aria-label="Product" required>${DB.products.map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)}</option>`).join("")}</select></td>
+    <td class="purchase-mobile-quantity" data-label="Quantity (packs)"><div class="purchase-stepper"><button type="button" class="purchase-step-down" aria-label="Decrease quantity" tabindex="-1">−</button><input name="quantity" aria-label="Quantity (packs)" data-i18n-aria-label="Quantity (packs)" type="number" min="1" step="1" value="1" required><button type="button" class="purchase-step-up" aria-label="Increase quantity" tabindex="-1">+</button></div></td>
+    <td class="purchase-mobile-pack" data-label="Pack size (units)"><div class="purchase-stepper"><button type="button" class="purchase-step-down" aria-label="Decrease pack size" tabindex="-1">−</button><input name="packSize" aria-label="Pack size (units)" data-i18n-aria-label="Pack size (units)" type="number" min="1" step="1" value="${packSize}" required><button type="button" class="purchase-step-up" aria-label="Increase pack size" tabindex="-1">+</button></div><small class="purchase-units-hint"></small></td>
+    <td class="purchase-mobile-price" data-label="Unit price (per pack)"><div class="purchase-price-control"><span aria-hidden="true">$</span><input name="unitPrice" aria-label="Unit price per pack" data-i18n-aria-label="Unit price per pack" type="number" min="0" step=".01" value="${unitPrice}" required></div></td>
+    <td class="purchase-mobile-total" data-label="Total"><output></output></td>
+    <td class="purchase-mobile-delete"><button type="button" class="purchase-remove" data-remove-purchase-item aria-label="Remove item" data-i18n-aria-label="Remove item" title="Remove item" data-i18n-title="Remove item"><span aria-hidden="true">×</span></button></td>
   </tr>`;
 }
 

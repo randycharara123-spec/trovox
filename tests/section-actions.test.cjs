@@ -263,7 +263,7 @@ test("product and account actions align with their search bars and open existing
   for (const [render, heading, id, expected] of [
     ["renderProducts", "Inventory", "addProductBtn", "Add product"],
     ["renderAccounts", "Customer accounts", "addCustomerBtn", "Add customer"],
-    ["renderPurchases", "Purchases", "addPurchaseBtn", "Register Purchase"],
+    ["renderPurchases", "Purchases", "addPurchaseBtn", "Record purchase"],
     ["renderUtilities", "Expense records", "addExpenseBtn", "Add expense"]
   ]) {
     getElement("topbarActions").innerHTML = "";
@@ -472,17 +472,18 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   rows.push(makeRow(context.testDB.products[0].id, "2", "6", "12.50"));
   context.renderPurchases({ innerHTML: "" });
   getElement("addPurchaseBtn").click();
-  assert.match(purchaseFormHTML, /id="purchaseLocation" name="location" value="Store"/);
+  assert.match(purchaseFormHTML, /id="purchaseLocation" name="location"><option value="Store"[^>]* selected>Store<\/option><option value="Warehouse"/);
   assert.match(purchaseFormHTML, /data-i18n="Receiving location"/);
-  assert.match(purchaseFormHTML, /class="purchase-reference-row"[\s\S]*?id="purchaseInvoiceNumber"[\s\S]*?id="purchaseVendor" name="vendor" list="purchaseVendors"[\s\S]*?id="purchaseLocation"[\s\S]*?id="purchaseLocationToggle"[\s\S]*?id="purchaseTotal"[\s\S]*?id="purchaseDate"[^>]*required><\/div>\s*<\/form>/);
-  getElement("purchaseLocationToggle").click();
+  assert.match(purchaseFormHTML, /class="purchase-reference-row"/);
+  assert.match(purchaseFormHTML, /id="purchaseInvoiceNumber"/);
+  assert.match(purchaseFormHTML, /id="purchaseVendor" name="vendor" list="purchaseVendors"/);
+  assert.match(purchaseFormHTML, /id="purchaseLocation" name="location"/);
+  assert.match(purchaseFormHTML, /id="purchaseTotal"/);
+  assert.match(purchaseFormHTML, /id="purchaseDate"[^>]*required/);
+  getElement("purchaseLocation").value = "Warehouse";
   assert.equal(getElement("purchaseLocation").value, "Warehouse");
-  assert.equal(getElement("purchaseLocationToggle").attrs["aria-checked"], "true");
-  assert.equal(getElement("purchaseLocationValue").textContent, "Warehouse");
-  getElement("purchaseLocationToggle").click();
+  getElement("purchaseLocation").value = "Store";
   assert.equal(getElement("purchaseLocation").value, "Store");
-  assert.equal(getElement("purchaseLocationToggle").attrs["aria-checked"], "false");
-  getElement("purchaseLocationToggle").click();
   assert.match(purchaseFormHTML, /<datalist id="purchaseVendors"><option value="Northwind &amp; Co">/);
   assert.match(purchaseFormHTML, /class="document-scan-input"><input id="purchaseInvoiceNumber"[^>]*>\s*<button[^>]*id="scanPurchaseInvoiceBtn"[^>]*aria-label="Scan invoice"[^>]*><svg[^>]*><use href="resource-icons.svg\?v=document-scan-1#scan"/);
   assert.equal((purchaseFormHTML.match(/class="document-scan-button"/g) || []).length, 2);
@@ -502,6 +503,7 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   const button = { closest: () => rows[1] };
   itemTable.click({ target: { closest: (selector) => selector === "[data-remove-purchase-item]" ? button : null } });
   assert.equal(getElement("purchaseTotal").textContent, "$25.00");
+  getElement("purchaseLocation").value = "Warehouse";
   failSave = true;
   getElement("savePurchaseBtn").click();
   assert.match(notification, /storage unavailable/);
