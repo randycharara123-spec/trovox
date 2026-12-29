@@ -498,6 +498,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     context.toast = (value) => { message = value; };
     context.console = { error() {} };
     context.setupDocumentProductSearch = () => {};
+    context.setupDocumentCustomer = () => {};
     context.uiTranslate = (key) => key;
     let printed;
     context.printSalesDocument = (type, invoice, totals, total) => { printed = { type, invoice, totals, total }; };

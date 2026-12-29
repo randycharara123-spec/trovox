@@ -153,6 +153,82 @@ function documentItemsHeader() {
   return `<thead><tr><th data-i18n="Line">Line</th><th data-i18n="Barcode">Barcode</th><th data-i18n="Description">Description</th><th data-i18n="Pack">Pack</th><th data-i18n="Quantity">Quantity</th><th data-i18n="Price">Price</th><th data-i18n="Total Win">Total Win</th><th data-i18n="Location">Location</th><th data-i18n="Available">Available</th><th data-i18n="Total">Total</th><th data-i18n="Win Percentage">Win Percentage</th><th><span class="sr-only" data-i18n="Remove line">Remove line</span></th></tr></thead>`;
 }
 
+function documentSectionHeading(id, title, number) {
+  return `<div class="document-section-heading"><span class="document-section-badge" aria-hidden="true">${number}</span><h3 id="${id}" data-i18n="${title}">${title}</h3></div>`;
+}
+
+function documentCustomerField(id, listId) {
+  return `<div class="field document-customer"><label for="${id}" data-i18n="Customer">Customer</label><div class="document-customer-control">
+    <input id="${id}" name="customer" autocomplete="off" placeholder="Search customer" data-i18n-placeholder="Search customer" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${listId}" required>
+    <button type="button" class="document-customer-toggle" aria-label="Select customer" data-i18n-aria-label="Select customer" aria-controls="${listId}">▾</button></div>
+    <div id="${listId}" class="document-customer-results receipt-product-results" role="listbox" hidden></div></div>`;
+}
+
+function setupDocumentCustomer(form, listId) {
+  const input = form.elements.customer;
+  const results = document.getElementById(listId);
+  const toggle = form.querySelector(".document-customer-toggle");
+  let matches = [], active = -1;
+  const close = () => {
+    results.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  };
+  const show = (all = false) => {
+    if (input.readOnly || input.disabled) { close(); return; }
+    const term = all ? "" : input.value.trim().toLowerCase();
+    matches = DB.customers.filter((customer) => [customer.name, customer.id].some((value) => value.toLowerCase().includes(term)));
+    results.innerHTML = matches.map((customer, index) => `<button type="button" role="option" tabindex="-1" id="${listId}-option-${index}" data-customer-index="${index}" aria-selected="false">${escapeHTML(customer.name)} — ${escapeHTML(customer.id)}</button>`).join("");
+    results.hidden = !matches.length;
+    input.setAttribute("aria-expanded", String(!results.hidden));
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  };
+  const choose = (index) => {
+    if (!matches[index] || input.readOnly) return;
+    input.value = matches[index].name;
+    close();
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    close();
+    input.focus();
+  };
+  input.addEventListener("input", () => show());
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Escape") { close(); return; }
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (results.hidden) show();
+      if (!matches.length) return;
+      active = active < 0 ? (event.key === "ArrowDown" ? 0 : matches.length - 1)
+        : (active + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length;
+      results.querySelectorAll('[role="option"]').forEach((option, index) => option.setAttribute("aria-selected", String(index === active)));
+      const option = results.querySelector(`#${listId}-option-${active}`);
+      input.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && !results.hidden && active >= 0) {
+      event.preventDefault();
+      choose(active);
+    }
+  });
+  input.addEventListener("blur", close);
+  results.addEventListener("pointerdown", (event) => event.preventDefault());
+  results.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-customer-index]");
+    if (option) choose(Number(option.dataset.customerIndex));
+  });
+  toggle.addEventListener("click", () => {
+    if (input.readOnly || input.disabled) return;
+    if (results.hidden) { input.focus(); show(true); } else close();
+  });
+}
+
+function documentCellLabel(label) {
+  return `<span class="document-cell-label" data-i18n="${label}">${label}</span>`;
+}
+
 function activateDocumentRow(rows, row) {
   rows.querySelectorAll("tr").forEach((item) => item.classList.toggle("document-active-row", item === row));
   return row;
@@ -220,10 +296,9 @@ function editInvoice(id = "") {
   openModal("New invoice", `
     <form id="invoiceForm" class="document-form" data-explicit-save>
       <section id="invoiceDetailsTab" class="invoice-section invoice-details" aria-labelledby="invoiceHeaderTitle">
-        <h3 id="invoiceHeaderTitle" data-i18n="Invoice details">Invoice details</h3>
+        ${documentSectionHeading("invoiceHeaderTitle", "Invoice details", "01")}
         <div class="form-grid form-grid-3">
-          <div class="field"><label for="invoiceCustomer" data-i18n="Customer">Customer</label><input id="invoiceCustomer" name="customer" list="customerNames" required>
-            <datalist id="customerNames">${DB.customers.map((customer) => `<option value="${escapeHTML(customer.name)}">`).join("")}</datalist></div>
+          ${documentCustomerField("invoiceCustomer", "customerNames")}
           <div class="field"><label for="invoiceCustomerEmail" data-i18n="Customer email">Customer email</label><input id="invoiceCustomerEmail" name="customerEmail" type="email"></div>
           <div class="field"><label for="invoiceCustomerPhone" data-i18n="Customer phone">Customer phone</label><input id="invoiceCustomerPhone" name="customerPhone" type="tel"></div>
           <div class="field"><label for="invoiceNumber" data-i18n="Invoice number">Invoice number</label><input id="invoiceNumber" name="number" value="${nextDocumentNumber("INV", DB.invoices)}" required></div>
@@ -236,7 +311,7 @@ function editInvoice(id = "") {
         <p id="invoiceCreditStatus" class="muted" role="status" data-i18n-live></p>
       </section>
       <section id="invoiceItemsTab" class="invoice-section" aria-labelledby="invoiceItemsTitle">
-        <h3 id="invoiceItemsTitle" data-i18n="Items">Items</h3>
+        ${documentSectionHeading("invoiceItemsTitle", "Items", "02")}
         <div class="table-wrap"><table class="invoice-items">${documentItemsHeader()}
           <tbody id="invoiceRows" data-enter-add="addInvoiceLine"></tbody></table></div>
         <button type="button" class="btn btn-secondary btn-sm" id="addInvoiceLine" data-i18n="Add item">Add item</button>
@@ -244,7 +319,7 @@ function editInvoice(id = "") {
         <p class="muted" data-i18n="Draft invoices do not affect stock. Sent and paid invoices deduct stock when saved.">Draft invoices do not affect stock. Sent and paid invoices deduct stock when saved.</p>
       </section>
       <section id="invoiceSummaryTab" class="invoice-section" aria-labelledby="invoiceSummaryTitle">
-        <h3 id="invoiceSummaryTitle" data-i18n="Summary">Summary</h3>
+        ${documentSectionHeading("invoiceSummaryTitle", "Summary", "03")}
         <div class="document-summary">
             <div class="field"><label data-i18n="Items Total">Items Total</label><strong id="invoiceItemsTotal"></strong></div>
             <div class="field"><label for="invoiceDiscount" data-i18n="Discount (%)">Discount (%)</label><input id="invoiceDiscount" name="discountRate" type="number" min="0" max="100" step=".01" value="0" required><span id="invoiceDiscountAmount"></span></div>
@@ -258,6 +333,7 @@ function editInvoice(id = "") {
 
   const form = document.getElementById("invoiceForm");
   const rows = document.getElementById("invoiceRows");
+  setupDocumentCustomer(form, "customerNames");
   let activeRow;
   const selectRowProduct = (row, product) => {
     row.querySelector(".invoice-product").value = product.id;
@@ -319,12 +395,12 @@ function editInvoice(id = "") {
       productStockAt(firstProduct, firstProduct.location) > 0
       ? firstProduct.location
       : PRODUCT_LOCATIONS.find((location) => productStockAt(firstProduct, location) > 0) || firstProduct.location || "Store";
-    row.innerHTML = `<td class="invoice-line-number"></td><td>${documentBarcodeMarkup(firstProduct.barcode || "")}</td>
-      <td><select class="invoice-product" aria-label="Product" data-i18n-aria-label="Product" required>${DB.products.map((product) => `<option value="${escapeHTML(product.id)}" ${product.id === firstProduct.id ? "selected" : ""}>${escapeHTML(product.name)}</option>`).join("")}</select></td>
-      <td class="invoice-pack">${escapeHTML(firstProduct.packSize || "—")}</td><td><input class="invoice-qty" aria-label="Quantity" data-i18n-aria-label="Quantity" type="number" min="1" step="1" value="1" required></td>
-      <td><input class="invoice-price" aria-label="Price" data-i18n-aria-label="Price" type="number" min="0" step=".01" value="${firstProduct.price}" required></td>
-      <td class="invoice-win"></td><td><select class="invoice-location" aria-label="Stock location" data-i18n-aria-label="Stock location">${PRODUCT_LOCATIONS.map((location) => `<option value="${location}" data-i18n="${location}" ${location === defaultLocation ? "selected" : ""}>${location}</option>`).join("")}</select></td><td class="invoice-stock"></td>
-      <td class="invoice-line-total"></td><td class="invoice-win-percent"></td>
+    row.innerHTML = `<td>${documentCellLabel("Line")}<span class="invoice-line-number"></span></td><td>${documentCellLabel("Barcode")}${documentBarcodeMarkup(firstProduct.barcode || "")}</td>
+      <td>${documentCellLabel("Description")}<select class="invoice-product" aria-label="Product" data-i18n-aria-label="Product" required>${DB.products.map((product) => `<option value="${escapeHTML(product.id)}" ${product.id === firstProduct.id ? "selected" : ""}>${escapeHTML(product.name)}</option>`).join("")}</select></td>
+      <td>${documentCellLabel("Pack")}<span class="invoice-pack">${escapeHTML(firstProduct.packSize || "—")}</span></td><td>${documentCellLabel("Quantity")}<input class="invoice-qty" aria-label="Quantity" data-i18n-aria-label="Quantity" type="number" min="1" step="1" value="1" required></td>
+      <td>${documentCellLabel("Price")}<input class="invoice-price" aria-label="Price" data-i18n-aria-label="Price" type="number" min="0" step=".01" value="${firstProduct.price}" required></td>
+      <td>${documentCellLabel("Total Win")}<span class="invoice-win"></span></td><td>${documentCellLabel("Location")}<select class="invoice-location" aria-label="Stock location" data-i18n-aria-label="Stock location">${PRODUCT_LOCATIONS.map((location) => `<option value="${location}" data-i18n="${location}" ${location === defaultLocation ? "selected" : ""}>${location}</option>`).join("")}</select></td><td>${documentCellLabel("Available")}<span class="invoice-stock"></span></td>
+      <td>${documentCellLabel("Total")}<span class="invoice-line-total"></span></td><td>${documentCellLabel("Win Percentage")}<span class="invoice-win-percent"></span></td>
       <td><button type="button" class="btn btn-secondary btn-sm invoice-remove" aria-label="Remove item" data-i18n-aria-label="Remove item" data-i18n="Remove">Remove</button></td>`;
     rows.appendChild(row);
     setupDocumentProductSearch(row, (product) => { selectRowProduct(row, product); update(); });

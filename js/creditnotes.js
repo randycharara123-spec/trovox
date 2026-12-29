@@ -163,10 +163,10 @@ function editCreditNote(id = "") {
   const invoices = DB.invoices.filter((invoice) => invoice.status !== "Draft");
   openModal("New credit note", `<form id="creditForm" class="document-form" data-explicit-save>
     <section class="invoice-section invoice-details" aria-labelledby="creditHeaderTitle">
-      <h3 id="creditHeaderTitle" data-i18n="Credit note details">Credit note details</h3>
+      ${documentSectionHeading("creditHeaderTitle", "Credit note details", "01")}
       <div class="form-grid form-grid-3">
+        ${documentCustomerField("creditCustomer", "creditCustomerNames")}
         <div class="field"><label for="creditNumber" data-i18n="Number">Number</label><input id="creditNumber" name="number" value="${escapeHTML(nextDocumentNumber("CN", DB.creditNotes))}" required></div>
-        <div class="field"><label for="creditCustomer" data-i18n="Customer">Customer</label><input id="creditCustomer" name="customer" list="creditCustomerNames" required><datalist id="creditCustomerNames">${DB.customers.map((customer) => `<option value="${escapeHTML(customer.name)}"></option>`).join("")}</datalist></div>
         <div class="field"><label for="creditDate" data-i18n="Date">Date</label><input id="creditDate" name="date" type="date" value="${now()}" required></div>
         <div class="field"><label for="creditInvoice" data-i18n="Invoice">Invoice</label><select id="creditInvoice"><option value="" data-i18n="No invoice">No invoice</option>${invoices.map((invoice) => `<option value="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</option>`).join("")}</select></div>
         <div class="field"><label for="creditReason" data-i18n="Reason">Reason</label><input id="creditReason" name="reason"></div>
@@ -174,12 +174,12 @@ function editCreditNote(id = "") {
       <label><input id="creditRestock" name="restock" type="checkbox" checked> <span data-i18n="Return items to stock">Return items to stock</span></label>
       <p class="muted" data-i18n="Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.">Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.</p>
     </section>
-    <section class="invoice-section" aria-labelledby="creditItemsTitle"><h3 id="creditItemsTitle" data-i18n="Items">Items</h3>
+    <section class="invoice-section" aria-labelledby="creditItemsTitle">${documentSectionHeading("creditItemsTitle", "Items", "02")}
       <datalist id="creditProducts">${DB.products.map((product) => `<option value="${escapeHTML(product.name)}"></option>`).join("")}</datalist>
       <div class="table-wrap"><table class="invoice-items">${documentItemsHeader()}<tbody id="creditRows" data-enter-add="addCreditLine"></tbody></table></div>
       <button type="button" class="btn btn-secondary btn-sm" id="addCreditLine" data-i18n="Add item">Add item</button>
     </section>
-    <section class="invoice-section" aria-labelledby="creditSummaryTitle"><h3 id="creditSummaryTitle" data-i18n="Summary">Summary</h3><div class="document-summary">
+    <section class="invoice-section" aria-labelledby="creditSummaryTitle">${documentSectionHeading("creditSummaryTitle", "Summary", "03")}<div class="document-summary">
         <div class="field"><label data-i18n="Items Total">Items Total</label><strong id="creditItemsTotal"></strong></div>
         <div class="field"><label for="creditDiscount" data-i18n="Discount (%)">Discount (%)</label><input id="creditDiscount" name="discountRate" type="number" min="0" max="100" step=".01" value="0" required><span id="creditDiscountAmount"></span></div>
         <div class="field"><label for="creditTax" data-i18n="Tax (%)">Tax (%)</label><input id="creditTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" required><span id="creditTaxAmount"></span></div>
@@ -188,6 +188,7 @@ function editCreditNote(id = "") {
   </form>`, `<button class="btn" id="saveCreditBtn" data-i18n="Save">Save</button><button type="button" class="btn btn-secondary" id="saveCreditDraftBtn" data-i18n="Save draft">Save draft</button><button type="button" class="btn btn-secondary btn-icon" id="printCreditBtn" aria-label="Print" data-i18n-aria-label="Print" title="Print" data-i18n-title="Print"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><path d="M6 14h12v7H6zM18 12h.01"></path></svg></button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
   const form = document.getElementById("creditForm");
   const rows = document.getElementById("creditRows");
+  setupDocumentCustomer(form, "creditCustomerNames");
   let selectedInvoice = null;
   let activeRow;
   let previewTotals;
@@ -206,10 +207,10 @@ function editCreditNote(id = "") {
     const product = DB.products.find((entry) => entry.id === item.productId);
     row.dataset.productId = item.productId || "";
     if (item.invoiceLine != null) row.dataset.invoiceLine = String(item.invoiceLine);
-    row.innerHTML = `<td class="credit-line-number"></td><td>${documentBarcodeMarkup(product?.barcode || "", !!selectedInvoice)}</td><td><input class="credit-name" aria-label="Description" data-i18n-aria-label="Description" list="creditProducts" value="${escapeHTML(item.name || "")}" ${selectedInvoice ? "readonly" : ""} required></td><td class="credit-pack">${escapeHTML(product?.packSize || "—")}</td>
-      <td><input class="credit-qty" aria-label="Quantity" data-i18n-aria-label="Quantity" type="number" min="0" step="1" value="${item.qty ?? 1}" ${selectedInvoice ? `max="${item.qty}"` : ""} required></td>
-      <td><input class="credit-price" aria-label="Price" data-i18n-aria-label="Price" type="number" min="0" step=".01" value="${item.price ?? 0}" ${selectedInvoice ? "readonly" : ""} required></td>
-      <td>—</td><td>—</td><td>—</td><td class="credit-line-total"></td><td>—</td><td><button type="button" class="btn btn-secondary btn-sm credit-remove" aria-label="Remove item" data-i18n-aria-label="Remove item" data-i18n="Remove">Remove</button></td>`;
+    row.innerHTML = `<td>${documentCellLabel("Line")}<span class="credit-line-number"></span></td><td>${documentCellLabel("Barcode")}${documentBarcodeMarkup(product?.barcode || "", !!selectedInvoice)}</td><td>${documentCellLabel("Description")}<input class="credit-name" aria-label="Description" data-i18n-aria-label="Description" list="creditProducts" value="${escapeHTML(item.name || "")}" ${selectedInvoice ? "readonly" : ""} required></td><td>${documentCellLabel("Pack")}<span class="credit-pack">${escapeHTML(product?.packSize || "—")}</span></td>
+      <td>${documentCellLabel("Quantity")}<input class="credit-qty" aria-label="Quantity" data-i18n-aria-label="Quantity" type="number" min="0" step="1" value="${item.qty ?? 1}" ${selectedInvoice ? `max="${item.qty}"` : ""} required></td>
+      <td>${documentCellLabel("Price")}<input class="credit-price" aria-label="Price" data-i18n-aria-label="Price" type="number" min="0" step=".01" value="${item.price ?? 0}" ${selectedInvoice ? "readonly" : ""} required></td>
+      <td>${documentCellLabel("Total Win")}—</td><td>${documentCellLabel("Location")}—</td><td>${documentCellLabel("Available")}—</td><td>${documentCellLabel("Total")}<span class="credit-line-total"></span></td><td>${documentCellLabel("Win Percentage")}—</td><td><button type="button" class="btn btn-secondary btn-sm credit-remove" aria-label="Remove item" data-i18n-aria-label="Remove item" data-i18n="Remove">Remove</button></td>`;
     rows.appendChild(row);
     barcodeControls.set(row, setupDocumentProductSearch(row, (product) => selectRowProduct(row, product)));
     activeRow = activateDocumentRow(rows, row);
