@@ -661,7 +661,7 @@ function validateDB(value) {
     throw new Error("Invalid next customer ID number.");
   }
   const customerIdNumbers = normalized.customers.map((customer) => {
-    const match = /^CUS-(\d+)$/i.exec(customer.id.trim());
+    const match = /^(?:ACC|CUS)-(\d+)$/i.exec(customer.id.trim());
     if (!match) return 1000;
     const number = Number(match[1]);
     if (!Number.isSafeInteger(number) || number >= Number.MAX_SAFE_INTEGER) {

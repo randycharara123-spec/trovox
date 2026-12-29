@@ -127,7 +127,7 @@ function renderAccounts(container) {
       closeModal();navigate("accounts");toast("Customer updated","success");
       return;
     }
-    if(customerId!==`CUS-${DB.nextCustomerIdNumber}` ||
+    if(customerId!==`ACC-${DB.nextCustomerIdNumber}` ||
       DB.customers.some((item)=>item.id.trim().toLowerCase()===customerId.toLowerCase())){
       toast("Customer ID already exists. Please reopen the form.","error");return;
     }
@@ -177,7 +177,7 @@ function renderAccounts(container) {
     if(!customer && DB.nextCustomerIdNumber>=Number.MAX_SAFE_INTEGER){
       toast("Customer ID number exceeds the supported range.","error");return;
     }
-    const customerId=customer?.id || `CUS-${DB.nextCustomerIdNumber}`;
+    const customerId=customer?.id || `ACC-${DB.nextCustomerIdNumber}`;
     openModal(customer ? "Edit Account" : "Add Account",customerForm(customer,customerId),`<button class="btn" id="saveCustomerBtn" data-i18n="Save">Save</button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
     const form=document.getElementById("customerForm");
     setupCustomerBusinessScan(form);

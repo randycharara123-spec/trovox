@@ -99,8 +99,8 @@ The interface uses the bundled MIT-licensed i18next 25.8.18 library.
 
 ## Accounts
 
-New customer IDs are generated sequentially starting at `CUS-1001`; existing IDs remain
-unchanged. Deleted IDs are not reused, and the next number is included in backups.
+New account IDs are generated sequentially starting at `ACC-1001`; existing IDs (including
+older `CUS-` ones) remain unchanged and numbering continues after them. Deleted IDs are not reused, and the next number is included in backups.
 Customer records can include a location,
 Wholesale, Retail or Supplier type, credit limit, and credit permission. Deletion requires
 confirmation and is blocked for accounts with linked sales, products or purchases.

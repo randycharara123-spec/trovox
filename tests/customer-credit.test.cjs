@@ -181,7 +181,7 @@ test("customer form saves and edits contact, credit and business details", () =>
   assert.match(modalBody, /name="creditLimit"/);
   assert.match(modalBody, /name="allowCredit" type="checkbox" role="switch"/);
   const generatedId = modalBody.match(/id="customerId" value="([^"]+)" readonly/)[1];
-  assert.equal(generatedId, "CUS-1001");
+  assert.equal(generatedId, "ACC-1001");
   assert.match(modalBody, /name="location"/);
   save.click();
   const created = persisted.customers.at(-1);
@@ -313,7 +313,7 @@ test("customer IDs advance across deletion, backup restore, and older databases"
   delete db.nextCustomerIdNumber;
   assert.equal(context.validateDB(db).nextCustomerIdNumber, 1001);
   db.customers[0].id = "cus-1008";
-  db.customers[1].id = "CUS-1002";
+  db.customers[1].id = "ACC-1002";
   const restored = context.validateDB(db);
   assert.equal(restored.nextCustomerIdNumber, 1009);
   restored.customers = [];
@@ -345,7 +345,7 @@ test("new customer IDs are sequential and failed saves do not consume them", () 
   const container = { innerHTML: "", querySelector() { return { addEventListener() {} }; }, querySelectorAll() { return []; } };
   context.renderAccounts(container);
   add.click();
-  assert.match(modalBody, /id="customerId" value="CUS-1001" readonly/);
+  assert.match(modalBody, /id="customerId" value="ACC-1001" readonly/);
   context.console = { error() {} };
   context.localStorage.setItem = () => { throw new Error("storage unavailable"); };
   save.click();
@@ -353,12 +353,12 @@ test("new customer IDs are sequential and failed saves do not consume them", () 
   assert.equal(vm.runInContext("DB.customers.length", context), 2);
   context.localStorage.setItem = (key, value) => { saved = JSON.parse(value); };
   save.click();
-  assert.equal(saved.customers.at(-1).id, "CUS-1001");
+  assert.equal(saved.customers.at(-1).id, "ACC-1001");
   add.click();
-  assert.match(modalBody, /id="customerId" value="CUS-1002" readonly/);
+  assert.match(modalBody, /id="customerId" value="ACC-1002" readonly/);
   form.data.name = "Two";
   save.click();
-  assert.equal(saved.customers.at(-1).id, "CUS-1002");
+  assert.equal(saved.customers.at(-1).id, "ACC-1002");
 });
 
 function customerScanHarness(recognize) {
