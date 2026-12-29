@@ -131,6 +131,7 @@ function renderAccounts(container) {
       DB.customers.some((item)=>item.id.trim().toLowerCase()===customerId.toLowerCase())){
       toast("Customer ID already exists. Please reopen the form.","error");return;
     }
+    if(!confirm(uiTranslate('Create a new account named "{{name}}"?',{name:data.name})))return;
     const previous=DB;
     DB={...DB,customers:[...DB.customers,{id:customerId,...data}],nextCustomerIdNumber:DB.nextCustomerIdNumber+1};
     try { saveDB(); } catch(error) { DB=previous; return; }
@@ -185,7 +186,7 @@ function renderAccounts(container) {
     const results=document.getElementById("customerNameResults");
     const showMatches=()=>{
       const term=name.value.trim().toLowerCase();
-      const matches=DB.customers.filter((entry)=>entry.id!==customer?.id && entry.name.toLowerCase().includes(term));
+      const matches=term ? DB.customers.filter((entry)=>entry.id!==customer?.id && entry.name.toLowerCase().includes(term)) : [];
       results.innerHTML=matches.map((entry)=>`<button type="button" data-customer-match="${escapeHTML(entry.id)}">${escapeHTML(entry.name)} — ${escapeHTML(entry.id)}</button>`).join("");
       results.hidden=!matches.length;
     };
