@@ -43,7 +43,7 @@ test("dark dashboard gradient keeps text and financial figures readable across i
   const css = read("css/style.css");
   const dark = css.match(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/s)[1];
   const value = (name) => dark.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))[1];
-  const gradient = css.match(/--dashboard-surface:\s*linear-gradient\(([^;]+)\);/)[1];
+  const gradient = dark.match(/--navy-blue-purple:\s*linear-gradient\(([^;]+)\);/)[1];
   const stops = [...gradient.matchAll(/#[0-9a-f]{6}/gi)].map(([hex]) =>
     [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16)));
   assert.equal(stops.length, 3);
@@ -62,6 +62,13 @@ test("dark dashboard gradient keeps text and financial figures readable across i
       }
     }
   }
+});
+
+test("dark navigation and dashboard share the gradient without changing light mode", () => {
+  const css = read("css/style.css");
+  assert.match(css, /:root\[data-theme="dark"\]\s*:is\(\.sidebar, \.topbar\)\s*\{\s*background:\s*var\(--navy-blue-purple\)/);
+  assert.match(css, /background:\s*var\(--navy-blue-purple\) padding-box, var\(--dashboard-edge\) border-box/);
+  assert.match(css, /\.logo\s*\{[^}]*background:\s*#fff/);
 });
 
 function setupTheme(initial, unavailable = false) {
