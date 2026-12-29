@@ -101,7 +101,6 @@ function createInvoicePayment(data) {
       if (!tendered || tendered < cents) throw new Error("Cash tendered cannot be less than the amount paid.");
       details.cashTendered = tendered / 100;
     }
-    details.drawerReference = optionalText(data.drawerReference, 100);
   } else if (method === "Card") {
     const cardLast4 = optionalText(data.cardLast4, 4);
     if (cardLast4 && !/^[0-9]{4}$/.test(cardLast4)) throw new Error("Enter exactly four card digits.");
@@ -208,7 +207,6 @@ function paymentMethodPanels() {
     <fieldset id="paymentCashFields" class="pr-panel"><legend data-i18n="Cash Payment">Cash Payment</legend>
       <div class="pr-grid">
         ${field("paymentCashTendered", "Cash tendered / received", `<input id="paymentCashTendered" name="cashTendered" type="number" min=".01" step=".01" inputmode="decimal" placeholder="0.00">`)}
-        ${field("paymentDrawerReference", "Cash drawer / register reference (optional)", `<input id="paymentDrawerReference" name="drawerReference" maxlength="100">`)}
       </div>
       <p class="pr-hint"><span data-i18n="Change due">Change due</span>: <output id="paymentChangeDue">—</output></p>
     </fieldset>

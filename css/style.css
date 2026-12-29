@@ -783,6 +783,16 @@ textarea { min-height: 90px; resize: vertical; }
 .document-form .document-cell-label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .document-form :is(.invoice-line-number, .credit-line-number) { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; padding: 4px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); font-weight: 700; }
 .document-form .invoice-section > .btn { min-height: 44px; width: 100%; }
+@media screen and (max-width: 760px) {
+  .document-form .invoice-details .form-grid, .document-form .document-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .document-form .invoice-details :is(.document-customer, .document-wide) { grid-column: 1 / -1; }
+  .document-form .invoice-details .document-date { grid-column: 1; }
+  .document-form .invoice-details input[type="date"] { width: 100%; min-width: 0; }
+  .document-form .invoice-items tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+  .document-form .invoice-items tbody td:nth-child(2),
+  .document-form .invoice-items tbody td:nth-child(3),
+  .document-form .invoice-items tbody td:last-child { grid-column: 1 / -1; }
+}
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .toast {
   position: fixed; right: 24px; bottom: 24px; z-index: 200; max-width: 340px;

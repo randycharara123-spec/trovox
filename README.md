@@ -300,8 +300,8 @@ snapshots change only when refreshed. Older product purchases without line items
 change status.
 The Cash Sales POS has one field for product name, SKU, category, or barcode. Select a
 search result, use Add Item or Enter for a unique match, or scan a barcode with the camera.
-Invoice and credit note forms use the same single-column layout, searchable customer
-suggestions, and stacked item cards on mobile and desktop. Existing customer names are
+Invoice and credit note forms use searchable customer suggestions and stacked item cards,
+with short fields arranged in two columns on mobile. Existing customer names are
 suggested as you type; new names can still be entered. Each item card has a barcode field and camera scanner.
 Choose an invoice product from its row's list, or enter a credit note description in its
 row; Add item creates a new row. Exact barcode input is applied automatically;
@@ -375,7 +375,7 @@ check unlinked account payments before recording a later payment against the inv
 If the entered number partially matches existing invoices, choose a result or explicitly
 confirm that the entered number is an unlinked payment.
 The Payment Receipt screen has Cash, Card, Crypto, and Bank Transfer tabs. Cash can record
-the amount tendered and a drawer reference. Card keeps the cardholder name, Credit/Debit type,
+the amount tendered. Card keeps the cardholder name, Credit/Debit type,
 terminal reference, and last four digits only; the full number, expiry, and CVC are never saved
 and no card is charged. Crypto requires a wallet ID and network, and fills the crypto amount from
 a Coinbase rate (USDT/USDC assume par in USD when the rate is unavailable). Bank Transfer has an

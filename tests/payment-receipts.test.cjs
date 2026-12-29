@@ -77,9 +77,23 @@ test("receipt form has the metadata, method tabs, four panels and footer without
   assert.deepEqual(flow, [...flow].sort((a, b) => a - b));
   assert.deepEqual([...html.matchAll(/name="paymentMethod" value="([^"]+)"/g)].map((match) => match[1]),
     ["Cash", "Card", "Crypto", "Bank transfer"]);
+  assert.doesNotMatch(html, /paymentDrawerReference|name="drawerReference"/);
   for (const id of ["paymentCardNumber", "paymentCardExpiry", "paymentCardCvc"]) {
     assert.doesNotMatch(html.match(new RegExp(`<input id="${id}"[^>]*>`))[0], / name=/, id);
   }
+});
+
+test("new cash receipts omit the drawer reference while historical references remain readable", () => {
+  const f = setup();
+  f.form.data.cashTendered = "25";
+  f.form.data.drawerReference = "old register";
+  f.submit();
+  assert.equal(f.saved.receipts[0].cashTendered, 25);
+  assert.equal(f.saved.receipts[0].drawerReference, undefined);
+  f.saved.receipts[0].drawerReference = "legacy register";
+  const restored = f.context.validateDB(JSON.parse(JSON.stringify(f.saved)));
+  assert.equal(restored.receipts[0].drawerReference, "legacy register");
+  assert.match(f.context.formatPaymentReceipt(restored.receipts[0]), /legacy register/);
 });
 
 test("selected invoice currency is shown on the amount field and shared receipt", () => {
