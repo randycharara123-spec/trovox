@@ -325,10 +325,17 @@ button, input, select, textarea { font: inherit; }
 .purchase-tax { width: 90px; }
 .purchase-tax input { min-height: 44px; }
 .settings-page { display: grid; gap: 16px; }
+.settings-page > .panel { min-width: 0; }
+@media screen and (min-width: 761px) {
+  .settings-page { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); align-items: start; }
+  .settings-page > .panel:first-child { grid-column: 1 / -1; }
+}
 .settings-page form, .settings-page .table-wrap { margin-block: 12px; }
 .settings-social { display: flex; flex-wrap: wrap; gap: 8px; }
 .settings-social a { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 10px; text-decoration: none; }
 .settings-social svg { width: 22px; height: 22px; fill: currentColor; }
+.settings-social a[data-brand="x"], .settings-social a[data-brand="x"]:hover { background: #000; border-color: #000; color: #fff; border-radius: 50%; }
+.settings-social a[data-brand="instagram"], .settings-social a[data-brand="instagram"]:hover { background: linear-gradient(45deg, #feda75, #fa7e1e, #d62976, #962fbf, #4f5bd5); border-color: transparent; color: #fff; border-radius: 12px; }
 .settings-stars { display: flex; gap: 4px; }
 .settings-stars button { min-width: 44px; min-height: 44px; padding: 0; background: none; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 24px; cursor: pointer; }
 .settings-stars button.selected { color: #f5a623; border-color: #f5a623; }

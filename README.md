@@ -58,7 +58,9 @@ Cashiers cannot open the profile, invoice or payment receipt pages, create accou
 payments from Cash Sales, or use account-menu actions for restricted pages.
 
 - **Tax rules:** named rates with a default for sales (cash sales, invoices, credit notes)
-  and purchases. Defaults pre-fill new documents and can be changed on each one.
+  and purchases. Defaults pre-fill new documents and can be changed on each one. New
+  sales prices include tax; purchases add tax to their prices. Existing documents and
+  drafts keep their original calculation, including linked invoice credits.
 - **Connect & Rate:** follow Trovox on X and Instagram, and give a 1–5 star rating. The
   rating is saved only in this browser.
 
@@ -209,10 +211,11 @@ expenses and estimated net profit, and marks a report **Settled** once it is sav
 Expenses saved before this field existed do not change drawer cash.
 
 Invoice creation supports multiple product lines, selectable USD/EUR/GBP/AED/CAD/AUD/JPY/CNY/INR/LBP/SYP currencies, and standard pricing. Line win is
-the difference between selling price and cost times quantity; win percentage is win divided
-by the line sales total (before invoice-level discount and tax). A zero-sales line has no
+the difference between the tax-exclusive line price and cost times quantity; win percentage is win divided
+by the tax-exclusive line sales total, before invoice-level discount. A zero-sales line has no
 win percentage. Discount and tax are percentages, applied in that order, with each amount
-rounded to cents. Invoice lines do not use product barcodes, pack details, or additional
+rounded to cents. For new invoices, tax is included in the discounted price rather than
+added to it. Invoice lines do not use product barcodes, pack details, or additional
 price tiers; All Quant shows the product's current stock in the single inventory pool.
 
 Products support an optional barcode, pack size, and carton cost. Entering a valid pack
@@ -341,7 +344,7 @@ not save a transaction. Multiline fields keep their normal behavior.
 Products must exist in the catalogue and have available stock across all locations. The POS
 deducts from the product's default location first, then the others.
 The screen uses the shared light theme with a sticky checkout panel on wide screens, and item cards with a
-sticky total bar on small screens. An optional tax rate (default 0%) is added to the total and
+sticky total bar on small screens. The configured sales tax rate is included in the total and
 stored on the receipt; tax is excluded from sales revenue.
 The cart total updates as items and quantities change. Cash,
 Visa and Crypto sales can be recorded without a customer account. The POS does not offer credit

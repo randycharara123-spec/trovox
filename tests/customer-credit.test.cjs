@@ -522,12 +522,14 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     { status: "Sent", allowed: true, limit: 50, price: 50.01, saved: false },
     { status: "Sent", allowed: true, limit: 50, price: 50, saved: true },
     { status: "Paid", allowed: null, limit: null, price: 100, saved: true },
+    { status: "Paid", allowed: null, limit: null, price: 111, rate: 11, saved: true },
     { status: "Paid", allowed: null, limit: null, price: 1, qty: 100, saved: false },
     { status: "Draft", allowed: null, limit: null, price: 100, saved: true }
   ]) {
     const context = createContext();
     const db = context.sampleDB();
     db.invoices = [];
+    if (scenario.rate) db.settings = { taxRules: [{ id: "vat", name: "VAT", rate: scenario.rate }], salesTaxId: "vat" };
     db.products[0].location = "Warehouse";
     Object.assign(db.customers[0], { allowCredit: scenario.allowed, creditLimit: scenario.limit });
     context.testDB = db;
@@ -535,7 +537,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     const field = (value) => ({ value, addEventListener(type, handler) { this[type] = handler; } });
     const form = {
       elements: { customer: field("Green Market"), customerEmail: field(""), customerPhone: field(""),
-        status: field(scenario.status), discountRate: field("0"), taxRate: field("0") },
+        status: field(scenario.status), discountRate: field("0"), taxRate: field(String(scenario.rate || 0)) },
       reportValidity() { return true; }
     };
     const lineFields = {
@@ -554,7 +556,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
       constructor() {
         return Object.entries({ number: "INV-2000", customer: form.elements.customer.value, customerEmail: "", customerPhone: "",
           date: "2026-01-01", dueDate: "", currency: "USD", priceType: "Standard", status: form.elements.status.value,
-          discountRate: "0", taxRate: "0" });
+          discountRate: "0", taxRate: form.elements.taxRate.value });
       }
     };
     let message = "";
@@ -563,6 +565,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
       for (const currency of ["USD", "LBP", "SYP"]) {
         assert.match(options, new RegExp(`<option value="${currency}"[^>]*>${currency}</option>`));
       }
+      if (scenario.rate) assert.match(html, new RegExp(`id="invoiceTax"[^>]*value="${scenario.rate}"`));
     };
     context.closeModal = context.navigate = () => {};
     context.toast = (value) => { message = value; };
@@ -576,6 +579,10 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     context.localStorage.setItem = (key, value) => { persisted = JSON.parse(value); };
     const startingStock = db.products[0].stock;
     context.editInvoice();
+    if (scenario.rate) {
+      assert.equal(lineFields[".invoice-win"].textContent, "$82.00");
+      assert.equal(lineFields[".invoice-win-percent"].textContent, "82.00%");
+    }
     form.reportValidity = () => false;
     print.click();
     assert.equal(printed, undefined);
@@ -600,6 +607,8 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
       assert.equal(db.products[0].stock, startingStock);
     } else {
       assert.equal(persisted.invoices[0].status, scenario.status);
+      assert.equal(persisted.invoices[0].taxInclusive, true);
+      if (scenario.rate) assert.equal(persisted.invoices[0].taxAmount, 11);
       assert.equal(persisted.products[0].stock, startingStock - (scenario.status === "Draft" ? 0 : 1));
       assert.equal(persisted.invoices[0].items[0].location, "Warehouse");
       assert.equal(persisted.products[0].stockByLocation.Warehouse, startingStock - (scenario.status === "Draft" ? 0 : 1));

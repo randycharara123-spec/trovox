@@ -121,6 +121,15 @@ function taxRate(kind, db = DB) {
   const settings = db.settings;
   return settings?.taxRules.find((rule) => rule.id === settings[`${kind}TaxId`])?.rate || 0;
 }
+
+function salesDocumentTotals(items, discountRate, rate, inclusive = false) {
+  const itemsCents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
+  const discountCents = Math.round(itemsCents * discountRate / 100);
+  const discounted = itemsCents - discountCents;
+  const taxCents = Math.round(inclusive ? discounted * rate / (100 + rate) : discounted * rate / 100);
+  return { itemsTotal: itemsCents / 100, discount: discountCents / 100,
+    tax: taxCents / 100, total: (discounted + (inclusive ? 0 : taxCents)) / 100 };
+}
 function paymentSettings(db = DB) {
   return db.settings?.payments || { disabled: [], terminal: "", bankName: "", bankAccount: "", wallets: {} };
 }
@@ -264,13 +273,16 @@ function validateDB(value) {
       if (i.currency != null && !SUPPORTED_CURRENCIES.includes(i.currency)) throw new Error(`Unsupported invoice currency in ${i.id || "backup"}.`);
       if (i.priceType != null && i.priceType !== "Standard") throw new Error(`Unsupported invoice price type in ${i.id || "backup"}.`);
       if (i.taxRate > 100 || i.discountRate > 100) throw new Error(`Invalid invoice rate in ${i.id || "backup"}.`);
-      return {
+      if (i.taxInclusive != null && typeof i.taxInclusive !== "boolean") throw new Error("Invalid invoice tax mode.");
+      if (i.taxInclusive && (i.taxRate == null || i.discountRate == null || i.taxAmount == null)) throw new Error("Inclusive invoice requires tax details.");
+      const invoice = {
         id: text(i, "id"), number: text(i, "number"), customer: text(i, "customer"), date: text(i, "date"),
         customerEmail: text(i, "customerEmail", false), customerPhone: text(i, "customerPhone", false),
         currency: i.currency == null ? "USD" : text(i, "currency"),
         dueDate: text(i, "dueDate", false), priceType: i.priceType == null ? "Standard" : text(i, "priceType"),
         taxRate: number(i, "taxRate", { required: false }), discountRate: number(i, "discountRate", { required: false }),
         taxAmount: number(i, "taxAmount", { required: false }),
+        ...(i.taxInclusive != null ? { taxInclusive: i.taxInclusive } : {}),
         status: i.status, total: number(i, "total"),
         items: i.items.map((item) => {
           if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -292,6 +304,15 @@ function validateDB(value) {
           return result;
         })
       };
+      if (invoice.taxInclusive) {
+        const totals = salesDocumentTotals(invoice.items, invoice.discountRate, invoice.taxRate, true);
+        if (!Number.isSafeInteger(Math.round(totals.total * 100)) ||
+            Math.abs(invoice.total * 100 - Math.round(totals.total * 100)) > 1e-7 ||
+            Math.abs(invoice.taxAmount * 100 - Math.round(totals.tax * 100)) > 1e-7) {
+          throw new Error("Invalid inclusive invoice total or tax.");
+        }
+      }
+      return invoice;
     }),
     receipts: value.receipts === undefined ? [] : records("receipts", (r) => {
       const date = text(r, "date");
@@ -339,13 +360,17 @@ function validateDB(value) {
         });
         const cents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
         let taxCents = 0;
+        if (r.taxInclusive != null && typeof r.taxInclusive !== "boolean") throw new Error("Invalid receipt tax mode.");
+        if (r.taxInclusive != null) receipt.taxInclusive = r.taxInclusive;
+        if (r.taxInclusive && (r.taxRate == null || r.taxAmount == null)) throw new Error("Inclusive receipt requires tax details.");
         if (r.taxRate != null || r.taxAmount != null) {
           const taxRate = number(r, "taxRate"), taxAmount = number(r, "taxAmount");
-          taxCents = Math.round(cents * taxRate / 100);
+          taxCents = Math.round(cents * taxRate / (r.taxInclusive ? 100 + taxRate : 100));
           if (taxRate > 100 || Math.abs(taxAmount * 100 - taxCents) > 1e-7) throw new Error("Invalid receipt tax.");
           Object.assign(receipt, { taxRate, taxAmount });
         }
-        if (!Number.isSafeInteger(cents + taxCents) || cents + taxCents !== Math.round(amount * 100)) throw new Error("Receipt total does not match its items.");
+        const totalCents = cents + (r.taxInclusive ? 0 : taxCents);
+        if (!Number.isSafeInteger(totalCents) || totalCents !== Math.round(amount * 100)) throw new Error("Receipt total does not match its items.");
         if (r.cryptoNetwork) {
           receipt.cryptoNetwork = text(r, "cryptoNetwork");
           if (r.paymentMethod !== "Crypto" || receipt.cryptoNetwork.length > 100) throw new Error("Invalid receipt crypto network.");
@@ -461,6 +486,15 @@ function validateDB(value) {
         id: text(c, "id"), number: text(c, "number"), customer: text(c, "customer"),
         date: text(c, "date"), amount: number(c, "amount"), reason: text(c, "reason", false)
       };
+      if (c.taxInclusive != null && typeof c.taxInclusive !== "boolean") throw new Error("Invalid credit note tax mode.");
+      if (c.taxInclusive != null) note.taxInclusive = c.taxInclusive;
+      if (note.taxInclusive && c.taxAmount != null) {
+        note.taxAmount = number(c, "taxAmount");
+        if (!Number.isSafeInteger(Math.round(note.taxAmount * 100)) || Math.abs(note.taxAmount * 100 - Math.round(note.taxAmount * 100)) > 1e-7 || note.taxAmount > note.amount) {
+          throw new Error("Invalid credit note tax amount.");
+        }
+      }
+      if (note.taxInclusive && (!Array.isArray(c.items) || note.taxAmount == null)) throw new Error("Inclusive credit note requires items and tax amount.");
       if (c.status != null) {
         if (c.status !== "Draft") throw new Error("Invalid credit note status.");
         if (!Array.isArray(c.items)) throw new Error("Draft credit note must have items.");
@@ -497,6 +531,11 @@ function validateDB(value) {
         });
         if (!Number.isSafeInteger(Math.round(note.amount * 100)) || Math.abs(note.amount * 100 - Math.round(note.amount * 100)) > 1e-7 || note.amount <= 0) throw new Error("Invalid credit note amount.");
         Object.assign(note, { invoiceId, discountRate, taxRate, items });
+        if (note.taxInclusive && !invoiceId) {
+          const totals = salesDocumentTotals(items, discountRate, taxRate, true);
+          if (Math.round(totals.total * 100) !== Math.round(note.amount * 100) ||
+              Math.round(totals.tax * 100) !== Math.round(note.taxAmount * 100)) throw new Error("Invalid inclusive credit note total or tax.");
+        }
       } else if (c.invoiceId) {
         throw new Error("Linked credit note must have items.");
       }
@@ -718,11 +757,13 @@ function validateDB(value) {
   const credited = new Map();
   for (const note of normalized.creditNotes.filter((entry) => entry.invoiceId)) {
     const invoice = normalized.invoices.find((entry) => entry.id === note.invoiceId && entry.status !== "Draft");
-    if (!invoice || note.customer !== invoice.customer || note.discountRate !== invoice.discountRate || note.taxRate !== invoice.taxRate) {
+    if (!invoice || note.customer !== invoice.customer || note.discountRate !== invoice.discountRate || note.taxRate !== invoice.taxRate ||
+        Boolean(note.taxInclusive) !== Boolean(invoice.taxInclusive)) {
       throw new Error("Credit note does not match an issued invoice.");
     }
     const totals = note.status === "Draft" ? { quantities: Array(invoice.items.length).fill(0), cents: 0 } :
       credited.get(invoice.id) || { quantities: Array(invoice.items.length).fill(0), cents: 0 };
+    const previousQuantities = totals.quantities.slice();
     for (const item of note.items) {
       const source = invoice.items[item.invoiceLine];
       if (!source || item.name !== source.name || item.price !== source.price) {
@@ -731,6 +772,15 @@ function validateDB(value) {
       totals.quantities[item.invoiceLine] += item.qty;
       if (!Number.isSafeInteger(totals.quantities[item.invoiceLine]) || totals.quantities[item.invoiceLine] > source.qty) {
         throw new Error("Credit note quantity exceeds its invoice.");
+      }
+    }
+    if (note.taxInclusive && note.status !== "Draft") {
+      const calculate = (quantities) => salesDocumentTotals(invoice.items.map((item, index) => ({ price: item.price, qty: quantities[index] })),
+        note.discountRate, note.taxRate, true);
+      const before = calculate(previousQuantities), after = calculate(totals.quantities);
+      if (Math.round((after.total - before.total) * 100) !== Math.round(note.amount * 100) ||
+          Math.round((after.tax - before.tax) * 100) !== Math.round(note.taxAmount * 100)) {
+        throw new Error("Invalid linked credit note total or tax.");
       }
     }
     totals.cents += Math.round(note.amount * 100);
@@ -1022,6 +1072,7 @@ function getCustomerBalance(name) {
 }
 // Sales are reported excluding tax, so credit notes are too.
 function creditNoteNet(note) {
+  if (note.taxInclusive) return Math.round((note.amount - note.taxAmount) * 100) / 100;
   return Math.round(note.amount * 100 / (1 + (note.taxRate || 0) / 100)) / 100;
 }
 // Restocked goods leave cost of goods sold, once the linked sale itself has been counted.
