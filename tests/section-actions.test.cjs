@@ -275,7 +275,7 @@ test("product and account actions align with their search bars and open existing
   context.openModal = (value) => { title = value; };
   for (const [render, heading, id, expected] of [
     ["renderProducts", "Inventory", "addProductBtn", "Add product"],
-    ["renderAccounts", "Customer accounts", "addCustomerBtn", "Add customer"],
+    ["renderAccounts", "Accounts", "addCustomerBtn", "Add Account"],
     ["renderPurchases", "Purchases", "addPurchaseBtn", "Record purchase"],
     ["renderUtilities", "Expense records", "addExpenseBtn", "Add expense"]
   ]) {
@@ -475,6 +475,7 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   context.testDB = context.validateDB(context.sampleDB());
   context.testDB.products[0].supplier = "  NORTHWIND & Co ";
   context.testDB.products[1].supplier = "Northwind & Co";
+  context.testDB.customers.push({ id: "SUP-1", name: "Northwind", customerType: "Supplier" });
   vm.runInContext("DB = testDB", context);
   let destination;
   let purchaseFormHTML = "";
@@ -497,7 +498,8 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   assert.equal(getElement("purchaseLocation").value, "Warehouse");
   getElement("purchaseLocation").value = "Store";
   assert.equal(getElement("purchaseLocation").value, "Store");
-  assert.match(purchaseFormHTML, /<datalist id="purchaseVendors"><option value="Northwind &amp; Co">/);
+  assert.match(purchaseFormHTML, /<datalist id="purchaseVendors">[\s\S]*?<option value="Northwind">/);
+  assert.match(purchaseFormHTML, /<option value="Northwind &amp; Co">/);
   assert.match(purchaseFormHTML, /class="document-scan-input"><input id="purchaseInvoiceNumber"[^>]*>\s*<button[^>]*id="scanPurchaseInvoiceBtn"[^>]*aria-label="Scan invoice"[^>]*><svg[^>]*><use href="resource-icons.svg\?v=document-scan-1#scan"/);
   assert.equal((purchaseFormHTML.match(/class="document-scan-button"/g) || []).length, 2);
   assert.match(purchaseFormHTML, /name="barcode"[^>]*><button[^>]*data-scan-purchase-barcode/);
@@ -530,6 +532,8 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   assert.equal(vm.runInContext("DB.products[0].stockByLocation.Warehouse", context), 12);
   assert.equal(vm.runInContext("DB.transactions[0].amount", context), 25);
   assert.equal(vm.runInContext("DB.transactions[0].vendor", context), "Northwind");
+  assert.equal(vm.runInContext("DB.transactions[0].supplierAccountId", context), "SUP-1");
+  assert.equal(context.validateDB(JSON.parse(vm.runInContext("JSON.stringify(DB)", context))).transactions[0].supplierAccountId, "SUP-1");
 });
 
 test("purchase barcode entry selects unique products and Enter adds only valid lines", () => {

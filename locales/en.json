@@ -781,5 +781,15 @@
   "Current reports exclude paid invoices without linked cleared receipts from expected cash; saved snapshots retain their original calculation until refreshed.": "Current reports exclude paid invoices without linked cleared receipts from expected cash; saved snapshots retain their original calculation until refreshed.",
   "Actual bank clearing date": "Actual bank clearing date",
   "Review clearing date": "Review clearing date",
-  "Paid invoice (payment unknown)": "Paid invoice (payment unknown)"
+  "Paid invoice (payment unknown)": "Paid invoice (payment unknown)",
+  "Add Account": "Add Account",
+  "Edit Account": "Edit Account",
+  "Account details": "Account details",
+  "Account ID": "Account ID",
+  "Account Name": "Account Name",
+  "Account Type": "Account Type",
+  "Select account type": "Select account type",
+  "Search or enter an account name": "Search or enter an account name",
+  "Search account name": "Search account name",
+  "Matching accounts": "Matching accounts"
 }

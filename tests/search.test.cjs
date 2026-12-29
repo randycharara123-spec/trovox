@@ -64,7 +64,7 @@ test("account search filters names and retains row action handlers", () => {
     querySelectorAll(selector) { return selector === "[data-customer-name]" ? rows : []; }
   };
   context.renderAccounts(container);
-  assert.match(container.innerHTML, /<div class="section-search search-field"><svg class="search-icon"[^>]*aria-hidden="true"[^>]*><use href="resource-icons.svg#search"><\/use><\/svg><input id="customerSearch"[^>]*aria-label="Search customer name"/);
+  assert.match(container.innerHTML, /<div class="section-search search-field"><svg class="search-icon"[^>]*aria-hidden="true"[^>]*><use href="resource-icons.svg#search"><\/use><\/svg><input id="customerSearch"[^>]*aria-label="Search account name"/);
   for (const [action, icon] of [["edit", "edit"], ["delete", "delete"]]) {
     assert.match(container.innerHTML, new RegExp(`<button[^>]*data-${action}-customer="[^"]+"[^>]*aria-label="${action === "edit" ? "Edit" : "Delete"}"[^>]*><svg[^>]*aria-hidden="true"[^>]*><use href="resource-icons.svg#${icon}"></use></svg></button>`));
   }
