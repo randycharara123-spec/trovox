@@ -327,10 +327,11 @@ also allow manual descriptions. The invoice and credit note Print buttons valida
 the current document without saving it; use Save to record it. Draft invoices can be edited
 and then saved as drafts or issued. Credit notes offer Save draft; drafts can be edited and
 do not affect stock, balances, reports, or available credit quantities until saved as issued.
-Invoice rows provide View and Print actions; credit note rows provide Print and, when item
-details exist, View. Printing saved credit notes preserves the recorded total, including
-rounding allocated across partial credits; older notes without item details print their
-available information.
+Invoice and credit note rows provide View and Print actions using the same document layout.
+Printing saved credit notes preserves the recorded total, including rounding allocated across
+partial credits; older notes without item details show only their available information.
+Issuer details, customer addresses, delivery details, purchase orders, terms and payment
+instructions are not stored by these documents and are shown as unspecified.
 Camera scanning requires HTTPS (or localhost), a supported browser, and camera permission.
 Enter reapplies live searches; in a numeric item field, it adds a line after validating
 the current invoice, credit note, or purchase item. In Cash Sales, Enter in the product

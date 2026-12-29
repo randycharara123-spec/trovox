@@ -1,6 +1,6 @@
 function renderCreditNotes(container) {
   container.innerHTML = `<div class="panel"><div class="panel-header section-header document-header"><div class="section-header-actions"><button class="btn" id="addCreditBtn" data-i18n="Create Credit Note">Create Credit Note</button><h2 data-i18n="Credit notes">Credit notes</h2></div>${sectionSearchMarkup("creditSearch", "Search credit notes")}</div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Customer">Customer</th><th data-i18n="Date">Date</th><th data-i18n="Reason">Reason</th><th class="text-right" data-i18n="Amount">Amount</th><th></th></tr></thead><tbody>
-  ${DB.creditNotes.slice().reverse().map((c) => `<tr><td>${escapeHTML(c.number)} ${c.status === "Draft" ? '<span class="badge badge-yellow" data-i18n="Draft">Draft</span>' : ""}</td><td>${escapeHTML(c.customer)}</td><td>${formatDate(c.date)}</td><td>${escapeHTML(c.reason)}</td><td class="text-right">${money(c.amount, c.currency)}</td><td><div class="document-row-actions">${c.status === "Draft" && c.items ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-credit="${escapeHTML(c.id)}" data-i18n="Edit">Edit</button>` : ""}${c.items ? `<button type="button" class="btn btn-secondary btn-sm" data-credit-details="${escapeHTML(c.id)}" data-i18n="View">View</button>` : ""}<button type="button" class="btn btn-secondary btn-sm" data-print-credit="${escapeHTML(c.id)}" data-i18n="Print">Print</button></div></td></tr>`).join("") || `<tr><td colspan="6" class="empty" data-i18n="No credit notes yet">No credit notes yet</td></tr>`}</tbody></table></div><p id="creditNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p></div></div>`;
+  ${DB.creditNotes.slice().reverse().map((c) => `<tr><td>${escapeHTML(c.number)} ${c.status === "Draft" ? '<span class="badge badge-yellow" data-i18n="Draft">Draft</span>' : ""}</td><td>${escapeHTML(c.customer)}</td><td>${formatDate(c.date)}</td><td>${escapeHTML(c.reason)}</td><td class="text-right">${money(c.amount, c.currency)}</td><td><div class="document-row-actions">${c.status === "Draft" && c.items ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-credit="${escapeHTML(c.id)}" data-i18n="Edit">Edit</button>` : ""}<button type="button" class="btn btn-secondary btn-sm" data-credit-details="${escapeHTML(c.id)}" data-i18n="View">View</button><button type="button" class="btn btn-secondary btn-sm" data-print-credit="${escapeHTML(c.id)}" data-i18n="Print">Print</button></div></td></tr>`).join("") || `<tr><td colspan="6" class="empty" data-i18n="No credit notes yet">No credit notes yet</td></tr>`}</tbody></table></div><p id="creditNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p></div></div>`;
   document.getElementById("addCreditBtn").addEventListener("click", () => {
     editCreditNote();
     document.querySelector("#modalBackdrop:not(.hidden) #creditForm .document-barcode-input")?.focus();
@@ -19,14 +19,9 @@ function renderCreditNotes(container) {
   container.querySelectorAll("[data-credit-details]").forEach((button) => {
     button.addEventListener("click", () => {
       const note = DB.creditNotes.find((item) => item.id === button.dataset.creditDetails);
-      if (!note || !note.items) { toast("Credit note not found.", "error"); return; }
-      const invoice = note.invoiceId && DB.invoices.find((item) => item.id === note.invoiceId);
-      openModal(note.number, `<p>${escapeHTML(note.customer)}${invoice ? ` — ${escapeHTML(invoice.number)}` : ""}</p>
-        <div class="table-wrap"><table><thead><tr><th data-i18n="Description">Description</th><th data-i18n="Quantity">Quantity</th><th data-i18n="Price">Price</th><th data-i18n="Total">Total</th></tr></thead><tbody>
-        ${note.items.map((item) => `<tr><td>${escapeHTML(item.name)}</td><td>${item.qty}</td><td>${money(item.price, note.currency || invoice?.currency)}</td><td>${money(item.qty * item.price, note.currency || invoice?.currency)}</td></tr>`).join("")}</tbody></table></div>
-        <p><span data-i18n="Discount (%)">Discount (%)</span>: ${note.discountRate}% · <span data-i18n="Tax (%)">Tax (%)</span>: ${note.taxRate}%</p>
-        <p><strong data-i18n="Total">Total</strong>: ${money(note.amount, note.currency || invoice?.currency)}</p>`,
-      `<button class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button>`);
+      if (!note) { toast("Credit note not found.", "error"); return; }
+      openModal(note.number, salesDocumentMarkup("Credit note", note, savedCreditTotals(note), note.amount),
+        `<button class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button>`);
     });
   });
 }
