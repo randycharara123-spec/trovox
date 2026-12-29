@@ -42,18 +42,18 @@
   --warning-text: #fde68a;
   --financial-positive: #34d399;
   --financial-negative: #f87171;
+  --navy-blue-purple: linear-gradient(125deg, #0b1020 0%, #102957 52%, #392266 100%);
   --shadow: 0 8px 24px rgba(0, 0, 0, .25);
   color-scheme: dark;
 }
-:root[data-theme="dark"] .topbar { background: rgba(19, 26, 46, .92); }
+:root[data-theme="dark"] :is(.sidebar, .topbar) { background: var(--navy-blue-purple); }
 :root[data-theme="dark"] #content:has(> .welcome-banner) {
-  --dashboard-surface: linear-gradient(125deg, #0b1020 0%, #102957 52%, #392266 100%);
   --dashboard-edge: linear-gradient(125deg, #24345b 0%, #318aff 52%, #8b5cf6 100%);
 }
 :root[data-theme="dark"] #content:has(> .welcome-banner) > :is(.welcome-banner, .panel),
 :root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card {
   border: 1px solid transparent;
-  background: var(--dashboard-surface) padding-box, var(--dashboard-edge) border-box;
+  background: var(--navy-blue-purple) padding-box, var(--dashboard-edge) border-box;
 }
 :root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card:hover { box-shadow: 0 0 0 2px var(--primary), var(--shadow); }
 :root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card:focus-visible { outline: 2px solid #e6eaf5; outline-offset: 3px; }
@@ -105,6 +105,7 @@ button, input, select, textarea { font: inherit; }
 }
 .sales-menu[open] > .nav-toggle .sales-expand-icon { transform: rotate(45deg); }
 .nav-item:not(.nav-item-placeholder):hover, .nav-item.active, .nav-toggle:hover { color: var(--primary); background: rgba(var(--primary-rgb), .10); }
+:root[data-theme="dark"] :is(.nav-item:not(.nav-item-placeholder), .nav-toggle):hover { color: #fff; background: #403582; }
 :root[data-theme="dark"] .nav-item.active { color: #fff; background: var(--button-primary); }
 .nav-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .nav-item-placeholder { cursor: not-allowed; opacity: .7; }
