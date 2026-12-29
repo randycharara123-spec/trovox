@@ -3,7 +3,7 @@ function renderCreditNotes(container) {
   ${DB.creditNotes.slice().reverse().map((c) => `<tr><td>${escapeHTML(c.number)} ${c.status === "Draft" ? '<span class="badge badge-yellow" data-i18n="Draft">Draft</span>' : ""}</td><td>${escapeHTML(c.customer)}</td><td>${formatDate(c.date)}</td><td>${escapeHTML(c.reason)}</td><td class="text-right">${money(c.amount, c.currency)}</td><td><div class="document-row-actions">${c.status === "Draft" && c.items ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-credit="${escapeHTML(c.id)}" data-i18n="Edit">Edit</button>` : ""}${c.items ? `<button type="button" class="btn btn-secondary btn-sm" data-credit-details="${escapeHTML(c.id)}" data-i18n="View">View</button>` : ""}<button type="button" class="btn btn-secondary btn-sm" data-print-credit="${escapeHTML(c.id)}" data-i18n="Print">Print</button></div></td></tr>`).join("") || `<tr><td colspan="6" class="empty" data-i18n="No credit notes yet">No credit notes yet</td></tr>`}</tbody></table></div><p id="creditNoMatches" class="empty" data-i18n="No matching records" hidden>No matching records</p></div></div>`;
   document.getElementById("addCreditBtn").addEventListener("click", () => {
     editCreditNote();
-    document.querySelector("#modalBackdrop:not(.hidden) #creditForm #productSearch")?.focus();
+    document.querySelector("#modalBackdrop:not(.hidden) #creditForm .document-barcode-input")?.focus();
   });
   bindSectionSearch(document.getElementById("creditSearch"), container.querySelectorAll("tbody tr"), document.getElementById("creditNoMatches"));
   container.querySelectorAll("[data-edit-credit]").forEach((button) => {
@@ -175,7 +175,6 @@ function editCreditNote(id = "") {
       <p class="muted" data-i18n="Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.">Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.</p>
     </section>
     <section class="invoice-section" aria-labelledby="creditItemsTitle"><h3 id="creditItemsTitle" data-i18n="Items">Items</h3>
-      ${documentProductSearchMarkup()}
       <datalist id="creditProducts">${DB.products.map((product) => `<option value="${escapeHTML(product.name)}"></option>`).join("")}</datalist>
       <div class="table-wrap"><table class="invoice-items">${documentItemsHeader()}<tbody id="creditRows" data-enter-add="addCreditLine"></tbody></table></div>
       <button type="button" class="btn btn-secondary btn-sm" id="addCreditLine" data-i18n="Add item">Add item</button>
@@ -192,16 +191,27 @@ function editCreditNote(id = "") {
   let selectedInvoice = null;
   let activeRow;
   let previewTotals;
+  const barcodeControls = new WeakMap();
+  const selectRowProduct = (row, product) => {
+    row.dataset.productId = product.id;
+    row.querySelector(".credit-name").value = product.name;
+    row.querySelector(".credit-price").value = product.price;
+    row.querySelector(".document-barcode-input").value = product.barcode || "";
+    row.querySelector(".document-barcode-input").setCustomValidity("");
+    row.querySelector(".credit-pack").textContent = product.packSize || "—";
+    update();
+  };
   const addLine = (item = {}) => {
     const row = document.createElement("tr");
     const product = DB.products.find((entry) => entry.id === item.productId);
     row.dataset.productId = item.productId || "";
     if (item.invoiceLine != null) row.dataset.invoiceLine = String(item.invoiceLine);
-    row.innerHTML = `<td class="credit-line-number"></td><td class="credit-barcode">${escapeHTML(product?.barcode || "—")}</td><td><input class="credit-name" aria-label="Description" data-i18n-aria-label="Description" list="creditProducts" value="${escapeHTML(item.name || "")}" ${selectedInvoice ? "readonly" : ""} required></td><td class="credit-pack">${escapeHTML(product?.packSize || "—")}</td>
+    row.innerHTML = `<td class="credit-line-number"></td><td>${documentBarcodeMarkup(product?.barcode || "", !!selectedInvoice)}</td><td><input class="credit-name" aria-label="Description" data-i18n-aria-label="Description" list="creditProducts" value="${escapeHTML(item.name || "")}" ${selectedInvoice ? "readonly" : ""} required></td><td class="credit-pack">${escapeHTML(product?.packSize || "—")}</td>
       <td><input class="credit-qty" aria-label="Quantity" data-i18n-aria-label="Quantity" type="number" min="0" step="1" value="${item.qty ?? 1}" ${selectedInvoice ? `max="${item.qty}"` : ""} required></td>
       <td><input class="credit-price" aria-label="Price" data-i18n-aria-label="Price" type="number" min="0" step=".01" value="${item.price ?? 0}" ${selectedInvoice ? "readonly" : ""} required></td>
       <td>—</td><td>—</td><td>—</td><td class="credit-line-total"></td><td>—</td><td><button type="button" class="btn btn-secondary btn-sm credit-remove" aria-label="Remove item" data-i18n-aria-label="Remove item" data-i18n="Remove">Remove</button></td>`;
     rows.appendChild(row);
+    barcodeControls.set(row, setupDocumentProductSearch(row, (product) => selectRowProduct(row, product)));
     activeRow = activateDocumentRow(rows, row);
   };
   const readItems = () => [...rows.querySelectorAll("tr")].map((row) => ({
@@ -235,15 +245,7 @@ function editCreditNote(id = "") {
     previewTotals = { itemsTotal: totals.itemsTotal, discount, tax, total };
   };
   addLine();
-  const setProductSearchEnabled = setupDocumentProductSearch(form, (product) => {
-    if (selectedInvoice) return false;
-    activeRow.dataset.productId = product.id;
-    activeRow.querySelector(".credit-name").value = product.name;
-    activeRow.querySelector(".credit-price").value = product.price;
-    activeRow.querySelector(".credit-barcode").textContent = product.barcode || "—";
-    activeRow.querySelector(".credit-pack").textContent = product.packSize || "—";
-    update();
-  });
+  const setProductSearchEnabled = (enabled) => rows.querySelectorAll("tr").forEach((row) => barcodeControls.get(row)(enabled));
   rows.addEventListener("focusin", (event) => {
     const row = event.target.closest("tr");
     if (row) activeRow = activateDocumentRow(rows, row);
@@ -252,7 +254,8 @@ function editCreditNote(id = "") {
     if (!selectedInvoice && event.target.matches(".credit-name")) {
       const row = event.target.closest("tr");
       row.dataset.productId = "";
-      row.querySelector(".credit-barcode").textContent = "—";
+      row.querySelector(".document-barcode-input").value = "";
+      row.querySelector(".document-barcode-input").setCustomValidity("");
       row.querySelector(".credit-pack").textContent = "—";
     }
     update();
@@ -262,11 +265,7 @@ function editCreditNote(id = "") {
       const product = DB.products.find((item) => item.name === event.target.value);
       if (product) {
         const row = event.target.closest("tr");
-        row.dataset.productId = product.id;
-        row.querySelector(".credit-price").value = product.price;
-        row.querySelector(".credit-barcode").textContent = product.barcode || "—";
-        row.querySelector(".credit-pack").textContent = product.packSize || "—";
-        update();
+        selectRowProduct(row, product);
       }
     }
   });
@@ -309,6 +308,7 @@ function editCreditNote(id = "") {
     if (!available.length) { restoreSelection(); toast("This invoice has no remaining items to credit.", "error"); return; }
     if ((selectedInvoice || readItems().some((item) => item.name.trim() || item.price !== 0 || item.qty !== 1)) &&
         !confirm(uiTranslate("Replace the current credit note items?"))) { restoreSelection(); return; }
+    setProductSearchEnabled(false);
     selectedInvoice = invoice;
     rows.innerHTML = "";
     form.elements.customer.value = invoice.customer;
@@ -318,13 +318,13 @@ function editCreditNote(id = "") {
     form.elements.discountRate.readOnly = true;
     form.elements.taxRate.readOnly = true;
     document.getElementById("addCreditLine").disabled = true;
-    setProductSearchEnabled(false);
     available.forEach(addLine);
     update();
   });
   if (draft) {
     ["number", "customer", "date", "reason", "discountRate", "taxRate"].forEach((key) => { form.elements[key].value = draft[key] ?? ""; });
     form.elements.restock.checked = draft.restock !== false;
+    setProductSearchEnabled(false);
     rows.innerHTML = "";
     if (draft.invoiceId) {
       selectedInvoice = invoices.find((invoice) => invoice.id === draft.invoiceId);
@@ -334,7 +334,6 @@ function editCreditNote(id = "") {
       form.elements.discountRate.readOnly = true;
       form.elements.taxRate.readOnly = true;
       document.getElementById("addCreditLine").disabled = true;
-      setProductSearchEnabled(false);
     }
     draft.items.forEach((item) => {
       addLine(item);

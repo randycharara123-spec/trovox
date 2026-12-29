@@ -217,7 +217,7 @@ test("invoice selector links, restores cancelled choices, and unlinks without lo
   context.document.createElement = () => {
     const fields = {
       ".credit-name": field(), ".credit-qty": field("1"), ".credit-price": field("0"),
-      ".credit-line-number": {}, ".credit-line-total": {}, ".credit-barcode": {}, ".credit-pack": {}
+      ".credit-line-number": {}, ".credit-line-total": {}, ".document-barcode-input": { value: "", setCustomValidity() {} }, ".credit-pack": {}
     };
     fields[".credit-qty"].removeAttribute = () => {};
     const row = { dataset: {}, classList: { toggle() {} }, querySelector: (selector) => fields[selector] };
@@ -228,10 +228,11 @@ test("invoice selector links, restores cancelled choices, and unlinks without lo
     } });
     return row;
   };
-  let enabled = true, confirmed = false, message = "", selectProduct;
+  let enabled = true, confirmed = false, message = "";
+  const productSelectors = new WeakMap();
   context.openModal = () => {};
-  context.setupDocumentProductSearch = (_form, callback) => {
-    selectProduct = callback;
+  context.setupDocumentProductSearch = (row, callback) => {
+    productSelectors.set(row, callback);
     return (value) => { enabled = value; };
   };
   context.uiTranslate = (value) => value;
@@ -243,9 +244,9 @@ test("invoice selector links, restores cancelled choices, and unlinks without lo
   element("addCreditLine").click();
   const first = rows.children[0], second = rows.children[1];
   rows.focusin({ target: { closest() { return first; } } });
-  selectProduct({ id: "p2", name: "Scanned item", barcode: "001", packSize: 12, price: 4 });
+  productSelectors.get(first)({ id: "p2", name: "Scanned item", barcode: "001", packSize: 12, price: 4 });
   assert.equal(first.querySelector(".credit-name").value, "Scanned item");
-  assert.equal(first.querySelector(".credit-barcode").textContent, "001");
+  assert.equal(first.querySelector(".document-barcode-input").value, "001");
   assert.equal(first.querySelector(".credit-pack").textContent, 12);
   assert.equal(second.querySelector(".credit-name").value, "");
   selector.value = invoice.id;

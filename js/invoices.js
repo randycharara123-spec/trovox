@@ -21,7 +21,7 @@ function renderInvoices(container) {
     </div>`;
   document.getElementById("addInvoiceBtn").addEventListener("click", () => {
     editInvoice();
-    document.querySelector("#modalBackdrop:not(.hidden) #invoiceForm #productSearch")?.focus();
+    document.querySelector("#modalBackdrop:not(.hidden) #invoiceForm .document-barcode-input")?.focus();
   });
   container.querySelectorAll("[data-edit-invoice]").forEach((button) => {
     button.addEventListener("click", () => editInvoice(button.dataset.editInvoice));
@@ -142,16 +142,11 @@ function invoiceCreditError(name, total, receipt = false) {
   return "";
 }
 
-function documentProductSearchMarkup() {
-  return `<div class="document-product-search">
-    <label class="sr-only" for="productSearch" data-i18n="Search products or barcode">Search products or barcode</label>
-    <div class="pos-commandbar"><div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="productSearch" type="search" autocomplete="off" placeholder="Search products or barcode" data-i18n-placeholder="Search products or barcode">
-      <button type="button" class="pos-scan-button" id="scanSearchBarcode" aria-label="Scan barcode with camera" data-i18n-aria-label="Scan barcode with camera" title="Scan barcode with camera" data-i18n-title="Scan barcode with camera"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3m8 0h3a1 1 0 0 1 1 1v3m0 8v3a1 1 0 0 1-1 1h-3m-8 0H5a1 1 0 0 1-1-1v-3M8 9v6m3-6v6m3-6v6m2-6v6"/></svg></button></div>
-      <button type="button" class="btn" id="addDocumentProduct" data-i18n="Select">Select</button></div>
-    <div id="documentProductResults" class="receipt-product-results" aria-label="Product search results" data-i18n-aria-label="Product search results"></div>
-    <span id="documentProductSearchEmpty" class="muted" role="status" data-i18n="No products found" hidden>No products found</span>
-    <div class="search-scanner hidden" id="searchBarcodeScanner"><video id="searchBarcodeVideo" playsinline muted aria-label="Camera barcode preview" data-i18n-aria-label="Camera barcode preview"></video><p id="searchBarcodeStatus" class="muted" role="status" data-i18n-live></p><button type="button" class="btn btn-secondary" id="stopSearchBarcodeScanner" data-i18n="Close scanner">Close scanner</button></div>
-  </div>`;
+function documentBarcodeMarkup(value = "", disabled = false) {
+  return `<div class="document-barcode"><div class="barcode-input">
+    <input class="document-barcode-input" value="${escapeHTML(value)}" aria-label="Barcode" data-i18n-aria-label="Barcode" autocomplete="off" ${disabled ? "disabled" : ""}>
+    <button type="button" class="btn btn-secondary btn-sm document-scan" aria-label="Scan barcode with camera" data-i18n-aria-label="Scan barcode with camera" title="Scan barcode with camera" data-i18n-title="Scan barcode with camera" ${disabled ? "disabled" : ""}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2 4h2v16H2zm3 0h1v16H5zm3 0h3v16H8zm4 0h1v16h-1zm3 0h2v16h-2zm3 0h1v16h-1zm2 0h2v16h-2z"/></svg></button></div>
+    <div class="search-scanner document-scanner hidden"><video class="document-video" playsinline muted aria-label="Camera barcode preview" data-i18n-aria-label="Camera barcode preview"></video><p class="document-status muted" role="status" data-i18n-live></p><button type="button" class="btn btn-secondary document-stop" data-i18n="Close scanner">Close scanner</button></div></div>`;
 }
 
 function documentItemsHeader() {
@@ -163,34 +158,27 @@ function activateDocumentRow(rows, row) {
   return row;
 }
 
-function setupDocumentProductSearch(form, addProduct) {
-  const search = form.querySelector("#productSearch");
-  const results = form.querySelector("#documentProductResults");
-  const empty = form.querySelector("#documentProductSearchEmpty");
+function setupDocumentProductSearch(row, addProduct) {
+  const search = row.querySelector(".document-barcode-input");
   let barcodeTimer;
-  const matches = () => {
-    const term = search.value.trim().toLowerCase();
-    return term ? DB.products.filter((product) => [product.name, product.sku, product.category, product.barcode]
-      .some((value) => (value || "").toLowerCase().includes(term))) : [];
-  };
-  const clear = () => { clearTimeout(barcodeTimer); search.value = ""; results.innerHTML = ""; empty.hidden = true; };
-  const add = (product) => {
-    if (!product) { toast("Choose a valid product.", "error"); return; }
-    if (addProduct(product) !== false) { clear(); search.focus(); }
-  };
   const addBarcode = (value) => {
+    clearTimeout(barcodeTimer);
     const found = DB.products.filter((product) => product.barcode && product.barcode.trim() === value.trim());
-    if (found.length !== 1) { toast(found.length ? "Multiple products match this barcode." : "No product matches this barcode.", "error"); return; }
-    add(found[0]);
+    if (found.length !== 1) {
+      const message = found.length ? "Multiple products match this barcode." : "No product matches this barcode.";
+      search.setCustomValidity(uiTranslate(message));
+      toast(message, "error");
+      return;
+    }
+    search.setCustomValidity("");
+    addProduct(found[0]);
   };
   search.addEventListener("input", (event) => {
     clearTimeout(barcodeTimer);
-    const found = matches();
-    results.innerHTML = found.map((product) => `<button type="button" data-document-product="${escapeHTML(product.id)}"><span aria-hidden="true">+</span> ${escapeHTML(product.name)}${product.sku ? ` (${escapeHTML(product.sku)})` : ""} — ${money(product.price)}</button>`).join("");
-    empty.hidden = !search.value.trim() || found.length > 0;
-    if (event?.isComposing) return;
     const value = search.value.trim();
     const barcodes = DB.products.filter((product) => product.barcode && product.barcode.trim() === value);
+    search.setCustomValidity(value ? uiTranslate(barcodes.length > 1 ? "Multiple products match this barcode." : "No product matches this barcode.") : "");
+    if (event?.isComposing) return;
     const hasLongerBarcode = DB.products.some((product) => product.barcode &&
       product.barcode.trim().length > value.length && product.barcode.trim().startsWith(value));
     if (value && barcodes.length === 1 && !hasLongerBarcode) {
@@ -199,33 +187,22 @@ function setupDocumentProductSearch(form, addProduct) {
       }, 200);
     }
   });
-  const addSearch = () => {
-    const barcode = DB.products.filter((product) => product.barcode && product.barcode.trim() === search.value.trim());
-    if (barcode.length) { addBarcode(search.value); return; }
-    const found = matches();
-    if (found.length === 1) add(found[0]);
-    else toast(found.length ? "Choose a product from the search results." : "No products found", "error");
-  };
   search.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || event.repeat ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    addSearch();
+    clearTimeout(barcodeTimer);
+    if (search.value.trim()) addBarcode(search.value);
   });
-  results.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-document-product]");
-    if (button) add(DB.products.find((product) => product.id === button.dataset.documentProduct));
-  });
-  form.querySelector("#addDocumentProduct").addEventListener("click", addSearch);
-  setupProductBarcodeScanner(form, true, addBarcode);
+  setupProductBarcodeScanner(row, true, addBarcode, { panel: ".document-scanner", video: ".document-video", status: ".document-status", barcode: ".document-barcode-input", stop: ".document-stop", start: ".document-scan" });
   return (enabled) => {
     if (!enabled) {
-      clear();
-      form.querySelector("#stopSearchBarcodeScanner").click();
+      clearTimeout(barcodeTimer);
+      search.setCustomValidity("");
+      row.querySelector(".document-stop").click();
     }
     search.disabled = !enabled;
-    form.querySelector("#scanSearchBarcode").disabled = !enabled;
-    form.querySelector("#addDocumentProduct").disabled = !enabled;
+    row.querySelector(".document-scan").disabled = !enabled;
   };
 }
 
@@ -260,7 +237,6 @@ function editInvoice(id = "") {
       </section>
       <section id="invoiceItemsTab" class="invoice-section" aria-labelledby="invoiceItemsTitle">
         <h3 id="invoiceItemsTitle" data-i18n="Items">Items</h3>
-        ${documentProductSearchMarkup()}
         <div class="table-wrap"><table class="invoice-items">${documentItemsHeader()}
           <tbody id="invoiceRows" data-enter-add="addInvoiceLine"></tbody></table></div>
         <button type="button" class="btn btn-secondary btn-sm" id="addInvoiceLine" data-i18n="Add item">Add item</button>
@@ -285,7 +261,8 @@ function editInvoice(id = "") {
   let activeRow;
   const selectRowProduct = (row, product) => {
     row.querySelector(".invoice-product").value = product.id;
-    row.querySelector(".invoice-barcode").textContent = product.barcode || "—";
+    row.querySelector(".document-barcode-input").value = product.barcode || "";
+    row.querySelector(".document-barcode-input").setCustomValidity("");
     row.querySelector(".invoice-pack").textContent = product.packSize || "—";
     row.querySelector(".invoice-price").value = product.price;
     row.querySelector(".invoice-location").value = PRODUCT_LOCATIONS.includes(product.location) && productStockAt(product, product.location) > 0
@@ -342,7 +319,7 @@ function editInvoice(id = "") {
       productStockAt(firstProduct, firstProduct.location) > 0
       ? firstProduct.location
       : PRODUCT_LOCATIONS.find((location) => productStockAt(firstProduct, location) > 0) || firstProduct.location || "Store";
-    row.innerHTML = `<td class="invoice-line-number"></td><td class="invoice-barcode">${escapeHTML(firstProduct.barcode || "—")}</td>
+    row.innerHTML = `<td class="invoice-line-number"></td><td>${documentBarcodeMarkup(firstProduct.barcode || "")}</td>
       <td><select class="invoice-product" aria-label="Product" data-i18n-aria-label="Product" required>${DB.products.map((product) => `<option value="${escapeHTML(product.id)}" ${product.id === firstProduct.id ? "selected" : ""}>${escapeHTML(product.name)}</option>`).join("")}</select></td>
       <td class="invoice-pack">${escapeHTML(firstProduct.packSize || "—")}</td><td><input class="invoice-qty" aria-label="Quantity" data-i18n-aria-label="Quantity" type="number" min="1" step="1" value="1" required></td>
       <td><input class="invoice-price" aria-label="Price" data-i18n-aria-label="Price" type="number" min="0" step=".01" value="${firstProduct.price}" required></td>
@@ -350,6 +327,7 @@ function editInvoice(id = "") {
       <td class="invoice-line-total"></td><td class="invoice-win-percent"></td>
       <td><button type="button" class="btn btn-secondary btn-sm invoice-remove" aria-label="Remove item" data-i18n-aria-label="Remove item" data-i18n="Remove">Remove</button></td>`;
     rows.appendChild(row);
+    setupDocumentProductSearch(row, (product) => { selectRowProduct(row, product); update(); });
     activeRow = activateDocumentRow(rows, row);
     update();
   };
@@ -407,11 +385,6 @@ function editInvoice(id = "") {
     if (!draft.items.length) addLine();
     update();
   } else addLine();
-  setupDocumentProductSearch(form, (product) => {
-    selectRowProduct(activeRow, product);
-    update();
-  });
-
   const prepareInvoice = () => {
     if (!form.reportValidity()) return;
     const data = Object.fromEntries(new FormData(form));
