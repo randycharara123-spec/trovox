@@ -2,8 +2,8 @@
   --bg: #f4f6fb;
   --bg-soft: #eef1f7;
   --panel: #fff;
-  --border: #e2e6ef;
-  --border-strong: #ccd3e1;
+  --border: #e9ebed;
+  --border-strong: #d6d8de;
   --text: #172033;
   --muted: #69758a;
   --primary: #5146aa;
@@ -58,6 +58,17 @@
 :root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card:hover { box-shadow: 0 0 0 2px var(--primary), var(--shadow); }
 :root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card:focus-visible { outline: 2px solid #e6eaf5; outline-offset: 3px; }
 :root[data-theme="dark"] #content:has(> .welcome-banner) .panel-header { border-color: #334468; }
+:root:not([data-theme="dark"]) #content:has(> .welcome-banner) {
+  --dashboard-edge: linear-gradient(125deg, #ccd0d9 0%, #2b7ae2 52%, #a17cf8 100%);
+}
+:root:not([data-theme="dark"]) #content:has(> .welcome-banner) > :is(.welcome-banner, .panel),
+:root:not([data-theme="dark"]) #content:has(> .welcome-banner) .dashboard-card {
+  border: 1px solid transparent;
+  background: linear-gradient(var(--panel), var(--panel)) padding-box, var(--dashboard-edge) border-box;
+}
+:root:not([data-theme="dark"]) #content:has(> .welcome-banner) .dashboard-card:hover { box-shadow: 0 0 0 2px var(--primary), var(--shadow); }
+:root:not([data-theme="dark"]) #content:has(> .welcome-banner) .dashboard-card:focus-visible { outline: 2px solid var(--primary-dark); outline-offset: 3px; }
+:root:not([data-theme="dark"]) #content:has(> .welcome-banner) .panel-header { border-color: #d2d5dd; }
 :root[data-theme="dark"] #content:has(> .welcome-banner) .overview-sparkline { stroke: #60a5fa; }
 :root[data-theme="dark"] .monthly-figures tr[data-select-month]:hover { background: #202c46; }
 :root[data-theme="dark"] .month-invoice-breakdown { background: #0c1425; }
