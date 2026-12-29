@@ -418,7 +418,7 @@ function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) 
 }
 
 function renderPaymentReceipts(container) {
-  const invoices = DB.invoices.filter((invoice) => invoice.status === "Sent" && invoiceBalanceCents(invoice) > 0);
+  const availableInvoices = () => DB.invoices.filter((invoice) => invoice.status === "Sent" && invoiceBalanceCents(invoice) > 0);
   const receipts = DB.receipts.filter((receipt) => receipt.kind !== "sale" && receipt.kind !== "return").slice().reverse();
   container.innerHTML = `
     <div class="pr-screen">
@@ -430,7 +430,8 @@ function renderPaymentReceipts(container) {
             <input id="paymentReceiptNumber" name="receiptNumber" value="${escapeHTML(nextDocumentNumber("RCT", DB.receipts))}" readonly></div>
           <div class="field"><label for="paymentInvoiceSearch" data-i18n="Invoice number">Invoice number</label>
             <input id="paymentInvoice" name="invoiceId" type="hidden">
-            <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div></div>
+            <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentInvoiceResults" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div>
+            <div id="paymentInvoiceResults" class="receipt-product-results" role="listbox" aria-label="Matching invoices" data-i18n-aria-label="Matching invoices" hidden></div></div>
           <div class="field"><label for="paymentCustomerSearch" data-i18n="Customer">Customer</label>
             <input id="paymentCustomerAccount" name="customerId" type="hidden">
             <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required></div>
@@ -438,7 +439,6 @@ function renderPaymentReceipts(container) {
             <span id="paymentCustomerSearchStatus" class="muted" role="status"></span></div>
           <div class="field"><label for="invoicePaymentDate" data-i18n="Date">Date</label><input id="invoicePaymentDate" name="date" type="date" value="${now()}" required></div>
         </div>
-        <div id="paymentInvoiceResults" class="receipt-product-results" aria-label="Matching invoices" data-i18n-aria-label="Matching invoices" hidden></div>
         <label id="paymentManualChoice" class="payment-manual-choice" hidden><input id="paymentUseManual" type="checkbox"> <span data-i18n="Use this number for an unlinked account payment">Use this number for an unlinked account payment</span></label>
         <span id="paymentInvoiceSearchStatus" class="muted" role="status"></span>
         <span id="paymentAllocationStatus" class="muted" data-i18n="Without a selected invoice, this payment credits the customer account only.">Without a selected invoice, this payment credits the customer account only.</span>
@@ -500,6 +500,8 @@ function renderPaymentReceipts(container) {
   let activeCustomerIndex = -1;
   let displayedCustomers = [];
   let restoringCustomerFocus = false;
+  let activeInvoiceIndex = -1;
+  let displayedInvoices = [];
   const methodInputs = setupPaymentMethodInputs(form, () => Number(amount.value),
     () => DB.invoices.find((entry) => entry.id === select.value)?.currency || "USD",
     (value) => { method = value; update(); });
@@ -533,18 +535,28 @@ function renderPaymentReceipts(container) {
     document.getElementById("paymentCustomerSearchStatus").textContent = "";
     closeCustomerResults();
   };
+  const closeInvoiceResults = () => {
+    results.hidden = true;
+    search.setAttribute("aria-expanded", "false");
+    search.removeAttribute("aria-activedescendant");
+    activeInvoiceIndex = -1;
+  };
   const refreshInvoices = () => {
     const term = search.value.trim().toLowerCase();
-    const matching = term ? invoices.filter((invoice) =>
+    const matching = term ? availableInvoices().filter((invoice) =>
       [invoice.number, invoice.customer].some((value) => value.toLowerCase().includes(term))) : [];
     const exact = matching.find((invoice) => invoice.number.trim().toLowerCase() === term);
-    if (exact) { chooseInvoice(exact); return; }
+    if (exact && matching.length === 1) { chooseInvoice(exact); return; }
     select.value = "";
     useManual.checked = false;
     manualChoice.hidden = !matching.length;
-    results.innerHTML = matching.map((invoice) =>
-      `<button type="button" data-invoice-result="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</button>`).join("");
+    displayedInvoices = matching;
+    results.innerHTML = matching.map((invoice, index) =>
+      `<button type="button" role="option" id="paymentInvoiceOption${index}" aria-selected="false" tabindex="-1" data-invoice-result="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</button>`).join("");
     results.hidden = !matching.length;
+    search.setAttribute("aria-expanded", String(!results.hidden));
+    search.removeAttribute("aria-activedescendant");
+    activeInvoiceIndex = -1;
     const unavailable = term && DB.invoices.some((invoice) => invoice.number.trim().toLowerCase() === term);
     document.getElementById("paymentInvoiceSearchStatus").textContent = unavailable
       ? uiTranslate("Invoice is not available for payment.") : term && !matching.length ? uiTranslate("Not found") : "";
@@ -582,7 +594,7 @@ function renderPaymentReceipts(container) {
   const chooseInvoice = (invoice) => {
     search.value = invoice.number;
     select.value = invoice.id;
-    results.hidden = true;
+    closeInvoiceResults();
     results.innerHTML = "";
     manualChoice.hidden = true;
     useManual.checked = false;
@@ -597,29 +609,56 @@ function renderPaymentReceipts(container) {
   search.addEventListener("input", () => {
     refreshInvoices();
   });
+  search.addEventListener("focus", () => {
+    if (!select.value && search.value.trim()) refreshInvoices();
+  });
+  search.addEventListener("click", () => {
+    if (results.hidden && !select.value && search.value.trim()) refreshInvoices();
+  });
+  results.addEventListener("mousedown", (event) => event.preventDefault());
   results.addEventListener("click", (event) => {
     const button = event.target.closest("[data-invoice-result]");
-    const invoice = button && invoices.find((entry) => entry.id === button.dataset.invoiceResult);
+    const invoice = button && availableInvoices().find((entry) => entry.id === button.dataset.invoiceResult);
     if (invoice) { chooseInvoice(invoice); search.focus(); }
+    else if (button) refreshInvoices();
   });
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !results.hidden) { results.hidden = true; event.preventDefault(); }
-    if (event.key === "ArrowDown" && !results.hidden) { results.querySelector("button")?.focus(); event.preventDefault(); }
-    if (event.key === "Enter" && !results.hidden) event.preventDefault();
+    if (event.key === "Escape" && !results.hidden) {
+      closeInvoiceResults(); event.preventDefault(); event.stopPropagation();
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !results.hidden) {
+      event.preventDefault();
+      const options = results.querySelectorAll('[role="option"]');
+      if (!options.length) return;
+      activeInvoiceIndex = event.key === "ArrowDown"
+        ? (activeInvoiceIndex + 1) % options.length
+        : (activeInvoiceIndex <= 0 ? options.length - 1 : activeInvoiceIndex - 1);
+      options.forEach((option, index) => option.setAttribute("aria-selected", String(index === activeInvoiceIndex)));
+      const active = options[activeInvoiceIndex];
+      search.setAttribute("aria-activedescendant", active.id);
+      active.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && !results.hidden && !event.isComposing && event.keyCode !== 229 &&
+      !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      const candidate = displayedInvoices[activeInvoiceIndex >= 0 ? activeInvoiceIndex : displayedInvoices.length === 1 ? 0 : -1];
+      const invoice = candidate && availableInvoices().find((entry) => entry.id === candidate.id);
+      if (invoice) chooseInvoice(invoice);
+      else if (candidate) refreshInvoices();
+    }
   });
+  search.addEventListener("blur", closeInvoiceResults);
   customerSearch.addEventListener("input", () => {
     customerSelect.value = "";
     customerSearch.setCustomValidity(uiTranslate("Select customer"));
     refreshCustomers();
-    const invoice = invoices.find((entry) => entry.id === select.value);
+    const invoice = availableInvoices().find((entry) => entry.id === select.value);
     if (invoice && !sameCustomer(DB.customers.find((entry) => entry.id === customerSelect.value), invoice)) select.value = "";
     update();
   });
   const chooseCustomer = (customer) => {
     setCustomer(customer);
-    const invoice = invoices.find((entry) => entry.id === select.value);
+    const invoice = availableInvoices().find((entry) => entry.id === select.value);
     if (invoice && !sameCustomer(customer, invoice)) select.value = "";
-    const exact = invoices.find((entry) => entry.number.trim().toLowerCase() === search.value.trim().toLowerCase());
+    const exact = availableInvoices().find((entry) => entry.number.trim().toLowerCase() === search.value.trim().toLowerCase());
     if (exact && sameCustomer(customer, exact)) chooseInvoice(exact);
     else update();
   };

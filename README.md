@@ -378,12 +378,13 @@ Its compact receipt form can save and directly print the payment after saving.
 These legacy unlinked payments require a typed signature, which is not verified, and do not
 change invoice status.
 
-Under Sales, **Receipts** searches unpaid, sent invoices by number or customer as you type.
+Under Sales, **Receipt Book** searches current unpaid, sent invoices by number or customer as you type.
 The next receipt number is shown beside the invoice search and assigned automatically.
 Search and select a customer by name or account ID in the customer field.
 If another receipt changes the next number while the form is open, review the updated number
 and save again.
-Choose a matching result, or enter the exact invoice number to populate its customer account.
+Choose a matching result using the mouse or arrow keys and Enter, or enter an unambiguous
+exact invoice number to populate its customer account.
 The invoice result displays its customer, date, and total; the customer account is selected
 automatically. Invoice tax is already included in the total. The amount payable accounts for linked payments and
 return sales, and the balance updates as the payment is entered.
