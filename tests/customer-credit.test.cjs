@@ -7,6 +7,8 @@ const vm = require("node:vm");
 function createContext() {
   const context = vm.createContext({
     console, document: { addEventListener() {} },
+    confirm: () => true,
+    uiTranslate: (key, values = {}) => key.replace("{{name}}", values.name || ""),
     localStorage: { getItem() { return null; }, setItem() {} }
   });
   for (const file of ["storage.js", "accounts.js", "invoices.js"]) {
@@ -291,11 +293,24 @@ test("customer name search opens an existing customer only after confirmation", 
   const container = { innerHTML: "", querySelector() { return { addEventListener() {} }; }, querySelectorAll() { return []; } };
   context.renderAccounts(container);
   add.click();
-  nameInput.value = "green";
+  nameInput.focus();
+  assert.equal(results.hidden, true);
+  assert.equal(results.innerHTML, "");
+  nameInput.value = "  GrEeN ";
   nameInput.input();
   assert.match(results.innerHTML, /Green Market/);
   assert.doesNotMatch(results.innerHTML, /City Corner/);
   assert.equal(results.hidden, false);
+  nameInput.value = "A brand new account";
+  nameInput.input();
+  assert.equal(nameInput.value, "A brand new account");
+  assert.equal(results.hidden, true);
+  nameInput.value = "  ";
+  nameInput.input();
+  assert.equal(results.hidden, true);
+  assert.equal(results.innerHTML, "");
+  nameInput.value = "green";
+  nameInput.input();
   const customerId = vm.runInContext("DB.customers[0].id", context);
   const event = { target: { closest() { return { dataset: { customerMatch: customerId } }; } } };
   results.click(event);
@@ -346,6 +361,25 @@ test("new customer IDs are sequential and failed saves do not consume them", () 
   context.renderAccounts(container);
   add.click();
   assert.match(modalBody, /id="customerId" value="ACC-1001" readonly/);
+  let confirmed = false;
+  const confirmations = [];
+  context.confirm = (message) => { confirmations.push(message); return confirmed; };
+  let writes = 0, closed = false;
+  context.localStorage.setItem = () => { writes++; };
+  context.closeModal = () => { closed = true; };
+  save.click();
+  assert.deepEqual(confirmations, ['Create a new account named "One"?']);
+  assert.equal(writes, 0);
+  assert.equal(closed, false);
+  assert.equal(vm.runInContext("DB.nextCustomerIdNumber", context), 1001);
+  assert.equal(vm.runInContext("DB.customers.length", context), 2);
+  form.data.name = "  GREEN MARKET  ";
+  save.click();
+  assert.equal(confirmations.length, 1);
+  assert.equal(writes, 0);
+  assert.equal(vm.runInContext("DB.nextCustomerIdNumber", context), 1001);
+  form.data.name = "One";
+  confirmed = true;
   context.console = { error() {} };
   context.localStorage.setItem = () => { throw new Error("storage unavailable"); };
   save.click();

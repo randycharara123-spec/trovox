@@ -256,8 +256,9 @@ sent invoices require credit permission and a limit, and cannot push the custome
 balance above that limit. Draft and paid invoices do not add unpaid credit exposure.
 Existing customers must be configured before receiving sent invoices. Existing customer
 email addresses are retained and can still be edited; email can also be added during registration.
-Account IDs are assigned automatically. The account name search suggests existing accounts;
-opening a match replaces the current form after confirmation. Business details may include
+Account IDs are assigned automatically. Typing an account name suggests matching existing accounts;
+opening a match replaces the current form after confirmation. Creating a new account also requires confirmation.
+Business details may include
 an optional Commercial Broadcast and Financial Number. These settings are included in backups.
 Each business field has an inline scan icon for a photo of a single printed value using local OCR;
 review the editable result before saving. The image is not uploaded or saved. The OCR engine

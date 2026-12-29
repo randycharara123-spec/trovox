@@ -796,6 +796,7 @@
   "Search or enter an account name": "Search or enter an account name",
   "Search account name": "Search account name",
   "Matching accounts": "Matching accounts",
+  "Create a new account named \"{{name}}\"?": "Create a new account named \"{{name}}\"?",
   "Delivery to": "Delivery to",
   "Not specified": "Not specified",
   "Company details": "Company details",
