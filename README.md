@@ -63,7 +63,7 @@ Administrators configure the system on the **Settings** page before going live.
 
 Use **Dark Mode** or **Light Mode** in the sidebar to switch the shared theme for pages and dialogs. The choice is saved in this browser; the default is light. The sidebar's **Receipt Book** opens the Payment Receipt page.
 
-Dark mode uses a deep navy palette with purple active navigation and primary actions. Every list section header has the same search bar,
+The interface uses navy-purple accents in both themes; dark mode uses deep navy surfaces. Every list section header has the same search bar,
 which filters the records shown under it.
 
 The project has no build step or package installation. Serve the repository root with Python:
@@ -300,9 +300,9 @@ snapshots change only when refreshed. Older product purchases without line items
 change status.
 The Cash Sales POS has one field for product name, SKU, category, or barcode. Select a
 search result, use Add Item or Enter for a unique match, or scan a barcode with the camera.
-Invoice and credit note forms use the same search and scanner above their item tables.
-Focus an item row to select it; barcode scans or product search selections populate that
-row, and Add item creates a new row. Exact barcode input is applied automatically;
+Invoice and credit note item rows each have a barcode field and camera scanner.
+Choose an invoice product from its row's list, or enter a credit note description in its
+row; Add item creates a new row. Exact barcode input is applied automatically;
 press Enter when one barcode is a prefix of another. Credit notes linked to an invoice
 use its remaining lines instead of catalogue search. Select an invoice directly to link it,
 or choose No invoice to keep its lines as editable standalone items. Standalone credit notes

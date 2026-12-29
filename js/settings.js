@@ -23,8 +23,8 @@ function changeSettings(change, message = "Settings saved") {
 
 const RATING_KEY = "trovox-rating";
 const SOCIAL_LINKS = [
-  ["Follow Trovox on X", "https://x.com/Trovox0"],
-  ["Follow Trovox on Instagram", "https://www.instagram.com/Trovox0/"]
+  ["Follow Trovox on X", "https://x.com/Trovox0", '<path d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3l-5-7.5L5.4 22H2.2l7.2-8.3L1.8 2h6.5l4.5 6.8L18.9 2zm-1.1 18h1.7L7.3 3.9H5.4L17.8 20z"/>'],
+  ["Follow Trovox on Instagram", "https://www.instagram.com/Trovox0/", '<path d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3V7a3 3 0 0 0-3-3H7zm5 3a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6zm5.4-3a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/>']
 ];
 
 function loadRating() {
@@ -60,7 +60,7 @@ function renderSettings(container) {
       </form>
       <div class="form-grid">${select("salesTaxId", "Default sales tax", settings.salesTaxId)}${select("purchaseTaxId", "Default purchase tax", settings.purchaseTaxId)}</div>
       <p class="muted">${text("Default rates are calculated automatically on new sales and purchases. Saved documents keep their own rate.")}</p>`)}
-    ${panel("Connect & Rate", `<div class="settings-social">${SOCIAL_LINKS.map(([label, url]) => `<a class="btn btn-secondary btn-sm" href="${url}" target="_blank" rel="noopener noreferrer" data-i18n="${label}">${label}</a>`).join("")}</div>
+    ${panel("Connect & Rate", `<div class="settings-social">${SOCIAL_LINKS.map(([label, url, icon]) => `<a class="btn btn-secondary btn-sm" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${label}" data-i18n-aria-label="${label}" title="${label}" data-i18n-title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icon}</svg></a>`).join("")}</div>
       <p id="ratingLabel">${text("Rate Trovox")}</p>
       <div class="settings-stars" role="group" aria-labelledby="ratingLabel">${[1, 2, 3, 4, 5].map((value) => `<button type="button" data-rating="${value}" class="${value <= rating ? "selected" : ""}" aria-pressed="${value === rating}" aria-label="${value} / 5">★</button>`).join("")}</div>
       <p class="muted" id="ratingThanks" role="status">${rating ? text("Thank you for your rating!") : ""}</p>

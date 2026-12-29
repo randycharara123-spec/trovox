@@ -15,7 +15,7 @@ test("invoice and credit note actions sit beside their section headings and open
     document: {
       addEventListener() {}, getElementById: getElement,
       querySelector(selector) {
-        return selector === `#modalBackdrop:not(.hidden) #${activeModal}Form #productSearch`
+        return selector === `#modalBackdrop:not(.hidden) #${activeModal}Form .document-barcode-input`
           ? { focus() { focused = activeModal; } } : null;
       }
     }

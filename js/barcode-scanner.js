@@ -1,8 +1,8 @@
-function setupProductBarcodeScanner(form, search = false, onScan = null) {
-  const panel = form.querySelector(search ? "#searchBarcodeScanner" : "#barcodeScanner");
-  const video = form.querySelector(search ? "#searchBarcodeVideo" : "#barcodeVideo");
-  const status = form.querySelector(search ? "#searchBarcodeStatus" : "#barcodeStatus");
-  const barcode = form.querySelector(search ? "#productSearch" : "#productBarcode");
+function setupProductBarcodeScanner(form, search = false, onScan = null, selectors = {}) {
+  const panel = form.querySelector(selectors.panel || (search ? "#searchBarcodeScanner" : "#barcodeScanner"));
+  const video = form.querySelector(selectors.video || (search ? "#searchBarcodeVideo" : "#barcodeVideo"));
+  const status = form.querySelector(selectors.status || (search ? "#searchBarcodeStatus" : "#barcodeStatus"));
+  const barcode = form.querySelector(selectors.barcode || (search ? "#productSearch" : "#productBarcode"));
   const backdrop = form.closest("#modalBackdrop");
   let stream;
   let timer;
@@ -20,8 +20,8 @@ function setupProductBarcodeScanner(form, search = false, onScan = null) {
     if (hide) panel.classList.add("hidden");
   }
 
-  form.querySelector(search ? "#stopSearchBarcodeScanner" : "#stopBarcodeScanner").addEventListener("click", () => stop());
-  form.querySelector(search ? "#scanSearchBarcode" : "#scanProductBarcode").addEventListener("click", async () => {
+  form.querySelector(selectors.stop || (search ? "#stopSearchBarcodeScanner" : "#stopBarcodeScanner")).addEventListener("click", () => stop());
+  form.querySelector(selectors.start || (search ? "#scanSearchBarcode" : "#scanProductBarcode")).addEventListener("click", async () => {
     stop();
     panel.classList.remove("hidden");
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
