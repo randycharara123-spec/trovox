@@ -9,7 +9,7 @@ test("settings social links retain their destinations and accessible icon labels
   const container = {
     innerHTML: "",
     querySelector(selector) {
-      return elements[selector] ||= { addEventListener() {} };
+      return elements[selector] ||= { value: "", addEventListener() {} };
     },
     querySelectorAll() { return []; }
   };

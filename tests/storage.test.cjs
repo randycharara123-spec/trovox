@@ -579,7 +579,7 @@ test("daily report prints the displayed cash and restores print mode", () => {
   const element = (id) => elements[id] ||= {
     value: "", reportValidity() { return true; }, addEventListener(type, handler) { this[type] = handler; }
   };
-  let markup, printState;
+  let markup, printState, pdfState;
   const context = vm.createContext({
     DB: createContext().validateDB(createContext().sampleDB()),
     now: () => "2026-03-10", money: (value) => `$${value.toFixed(2)}`, escapeHTML: String,
@@ -588,6 +588,7 @@ test("daily report prints the displayed cash and restores print mode", () => {
       body: { classList: { add: (value) => classes.add(value), remove: (value) => classes.delete(value) } }
     },
     window: { print() { printState = { active: classes.has("printing-end-of-day"), cash: element("eodCountedPrint").textContent, diff: element("eodDiscrepancy").textContent }; } },
+    downloadDailyReportPdf(summary, counted, saved) { pdfState = { date: summary.date, counted, saved }; },
     openModal(title, body) { markup = body; }, toast() {}, console,
     isClearedPayment: () => true,
     getFinancialSummary: () => ({ sales: 0, costOfGoods: 0, expenses: 0, profit: 0 })
@@ -599,6 +600,8 @@ test("daily report prints the displayed cash and restores print mode", () => {
   element("eodCounted").value = "12.5";
   element("eodCounted").input();
   element("eodPrint").click();
+  element("eodPdf").click();
+  assert.deepEqual(pdfState, { date: "2026-03-10", counted: 12.5, saved: false });
   assert.equal(printState.active, true);
   assert.equal(printState.cash, "$12.50");
   assert.match(printState.diff, /^Over by \$12\.50$/);

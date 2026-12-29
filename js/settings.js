@@ -49,6 +49,10 @@ function renderSettings(container) {
   const select = (id, label, selected) => `<div class="field"><label for="${id}">${text(label)}</label><select id="${id}" name="${id}"><option value="" data-i18n="No tax">No tax</option>${taxRules.map((rule) => `<option value="${escapeHTML(rule.id)}" ${rule.id === selected ? "selected" : ""}>${escapeHTML(rule.name)} (${rule.rate}%)</option>`).join("")}</select></div>`;
 
   container.innerHTML = `<div class="settings-page">
+    ${panel("Daily Reports", `<div class="field"><label for="dailyReportSearch" data-i18n="Search reports">Search reports</label>
+      <input id="dailyReportSearch" type="search" placeholder="Search reports" data-i18n-placeholder="Search reports" autocomplete="off"></div>
+      <div id="dailyReportList"></div>
+      <p class="muted" data-i18n="Save an End of Day report to find it here. Reports are stored in this browser.">Save an End of Day report to find it here. Reports are stored in this browser.</p>`)}
     ${panel("Roles and permissions", `${table(["Role", "Permissions"], ROLE_PERMISSIONS.map(([role, access]) => `<tr><td>${text(role)}</td><td>${text(access)}</td></tr>`).join(""))}
       <p class="muted">${text("Accounts are local to this browser and roles restrict the interface, not access to browser data.")}</p>
       <button type="button" class="btn btn-sm" id="manageStaff" data-i18n="Manage staff accounts">Manage staff accounts</button>`)}
@@ -69,6 +73,20 @@ function renderSettings(container) {
 
   const rerender = () => renderSettings(container);
   const element = (id) => container.querySelector(`#${id}`);
+  const searchReports = element("dailyReportSearch");
+  const listReports = () => {
+    const query = searchReports.value.trim().toLowerCase();
+    const reports = (DB.dailyReports || []).slice().sort((a, b) =>
+      b.date.localeCompare(a.date) || (a.currency || "USD").localeCompare(b.currency || "USD"))
+      .filter((report) => `${report.date} ${report.currency || "USD"}`.toLowerCase().includes(query));
+    element("dailyReportList").innerHTML = table(["Date", "Currency", ""], reports.map((report) =>
+      `<tr><td>${escapeHTML(report.date)}</td><td>${escapeHTML(report.currency || "USD")}</td><td class="text-right"><button type="button" class="btn btn-secondary btn-sm" data-report-date="${escapeHTML(report.date)}" data-report-currency="${escapeHTML(report.currency || "USD")}" data-i18n="View">View</button></td></tr>`
+    ).join(""), query ? "No matching reports" : "No saved reports");
+    container.querySelectorAll("[data-report-date]").forEach((button) => button.addEventListener("click", () =>
+      openEndOfDay(button.dataset.reportDate, { currency: button.dataset.reportCurrency })));
+  };
+  searchReports.addEventListener("input", listReports);
+  listReports();
   element("manageStaff").addEventListener("click", () => navigate("profile"));
   element("taxRuleForm").addEventListener("submit", (event) => {
     event.preventDefault();
