@@ -70,20 +70,19 @@ function financialMetricClass(value, cost = false) {
 function dashboardDetail(type) {
   const matchesDate = (date) => !overviewMonthFilter || date.startsWith(`${overviewMonthFilter}-`);
   const financials=getFinancialSummary(matchesDate);
-  const paid=DB.invoices.filter((invoice)=>invoice.status==="Paid" && matchesDate(invoice.date));
+  const paid=DB.invoices.filter((invoice)=>invoice.status==="Paid" && (invoice.currency || "USD") === "USD" && matchesDate(invoice.date));
   const details = {
     sales: { title: "Net Sales", rows: [
       ...paid.map((i)=>[i.date, i.number, i.total-(i.taxAmount||0)]),
       ...DB.receipts.filter((r)=>r.kind==="sale" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, r.amount-(r.taxAmount||0)]),
       ...DB.receipts.filter((r)=>r.kind==="return" && r.paymentMethod!=="Credit" && matchesDate(r.date)).map((r)=>[r.date, r.number, (r.taxAmount||0)-r.amount]),
-      ...DB.creditNotes.filter((c)=>c.status!=="Draft" && matchesDate(c.date)).map((c)=>[c.date, c.number, -creditNoteNet(c)])
+      ...DB.creditNotes.filter((c)=>c.status!=="Draft" && (c.currency || DB.invoices.find((invoice)=>invoice.id===c.invoiceId)?.currency || "USD") === "USD" && matchesDate(c.date)).map((c)=>[c.date, c.number, -creditNoteNet(c)])
     ] },
-    stock: { title: "Stock value", rows: DB.products.map((p)=>["", p.name, p.stock*p.cost]) },
+    stock: { title: "Stock value", rows: DB.products.filter((p)=>p.costCurrency === "USD").map((p)=>["", p.name, p.stock*p.cost]) },
     expenses: { title: "Expenses", rows: DB.expenses.filter((e)=>matchesDate(e.date)).map((e)=>[e.date, e.description, e.amount]) },
-    cost: { title: "Cost of goods sold", rows: [...paid.flatMap((invoice)=>invoice.items.map((item)=>{
-      const product=DB.products.find((p)=>p.id===item.productId||p.name===item.name);
-      return [invoice.date, `${invoice.number} — ${item.name}`, (item.cost ?? product?.cost ?? 0)*item.qty];
-    })), ...DB.receipts.filter((r)=>(r.kind==="sale" || r.kind==="return") && r.paymentMethod!=="Credit" && matchesDate(r.date)).flatMap((receipt)=>receipt.items.map((item)=>[receipt.date, `${receipt.number} — ${item.name}`, (receipt.kind==="return" ? -1 : 1)*item.cost*item.qty])), ...returnedCreditCosts(matchesDate).map(({note,item,amount})=>[note.date, `${note.number} — ${item.name}`, -amount])] },
+    cost: { title: "Cost of goods sold", rows: [...paid.flatMap((invoice)=>invoice.items.filter((item)=>item.costCurrency === "USD").map((item)=>
+      [invoice.date, `${invoice.number} — ${item.name}`, item.cost*item.qty]
+    )), ...DB.receipts.filter((r)=>(r.kind==="sale" || r.kind==="return") && r.paymentMethod!=="Credit" && matchesDate(r.date)).flatMap((receipt)=>receipt.items.filter((item)=>item.costCurrency === "USD").map((item)=>[receipt.date, `${receipt.number} — ${item.name}`, (receipt.kind==="return" ? -1 : 1)*item.cost*item.qty])), ...returnedCreditCosts(matchesDate).map(({note,item,amount})=>[note.date, `${note.number} — ${item.name}`, -amount])] },
     profit: { title: "Net profit (estimated)", rows: [
       ["", "Paid sales, net of credits", financials.sales],
       ["", "Cost of goods sold", -financials.costOfGoods],
@@ -98,7 +97,7 @@ function dashboardDetail(type) {
 
 function renderDashboard(container, selectedYear = overviewMonthFilter ? Number(overviewMonthFilter.slice(0,4)) : new Date().getFullYear(), view = "chart", archiveOpen = null) {
   const financials=getFinancialSummary((date)=>!overviewMonthFilter || date.startsWith(`${overviewMonthFilter}-`));
-  const stockValue=DB.products.reduce((sum,p)=>sum+p.stock*p.cost,0);
+  const stockValue=DB.products.filter((p)=>p.costCurrency === "USD").reduce((sum,p)=>sum+p.stock*p.cost,0);
   const currentYear=new Date().getFullYear();
   const trends = Array.from({length: new Date().getMonth() + 1}, (_, index) => {
     const prefix = `${currentYear}-${String(index + 1).padStart(2, "0")}-`;
@@ -155,6 +154,7 @@ function renderDashboard(container, selectedYear = overviewMonthFilter ? Number(
       <span class="muted" data-i18n="${archive?"Archived snapshot":"Live data"}">${archive?"Archived snapshot":"Live data"}</span></div>
       <div class="dashboard-view-toggle" role="group" aria-label="View" data-i18n-aria-label="View"><button type="button" class="btn btn-secondary btn-sm" data-dashboard-view="chart" aria-pressed="${view==="chart"}" data-i18n="Chart">Chart</button><button type="button" class="btn btn-secondary btn-sm" data-dashboard-view="table" aria-pressed="${view==="table"}" data-i18n="Table">Table</button></div></div>
       <p class="muted overview-explanation" data-i18n="Sales exclude invoice tax and subtract credit notes. Profit also subtracts cost of goods sold and expenses.">Sales exclude invoice tax and subtract credit notes. Profit also subtracts cost of goods sold and expenses.</p>
+      <p class="muted">Dashboard financials are in USD only. Costs without a matching currency are excluded, so estimated profit may be incomplete. Existing archives remain historical snapshots.</p>
       <div class="monthly-figures table-wrap" ${view==="table"?"":"hidden"}><table><thead><tr><th data-i18n="Month">Month</th><th class="text-right" data-i18n="Sales">Sales</th><th class="text-right" data-i18n="Estimated profit">Estimated profit</th></tr></thead><tbody>${months.map((month,index)=>{
         const key=overviewMonthKey(selectedYear,index);
         const open=overviewMonthFilter===key;

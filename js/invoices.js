@@ -128,7 +128,8 @@ function invoiceStockQuantities(lines) {
   return quantities;
 }
 
-function invoiceCreditError(name, total, receipt = false) {
+function invoiceCreditError(name, total, receipt = false, currency = "USD") {
+  if (currency !== "USD") return "Non-USD credit invoices require a currency-aware credit limit.";
   const customer = DB.customers.find((item) => item.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (!customer || customer.allowCredit !== true) return receipt ? "Enable credit for this customer before saving a credit receipt." : "Enable credit for this customer before saving a sent invoice.";
   if (customer.creditLimit == null) return receipt ? "Set a credit limit for this customer before saving a credit receipt." : "Set a credit limit for this customer before saving a sent invoice.";
@@ -353,9 +354,9 @@ function editInvoice(id = "") {
       status.textContent = invoiceCreditError(name, total);
       return;
     }
-    const error = form.elements.status.value === "Sent" ? invoiceCreditError(name, total) : "";
     const currency = form.elements.currency?.value || "USD";
-    status.textContent = error || `${uiTranslate("Credit Limit")}: ${money(customer.creditLimit, currency)}. ${uiTranslate("Remaining balance")}: ${money(getCustomerLedger(customer.name).remaining, currency)}.`;
+    const error = form.elements.status.value === "Sent" ? invoiceCreditError(name, total, false, currency) : "";
+    status.textContent = error || `${uiTranslate("Credit Limit")}: ${money(customer.creditLimit, "USD")}. ${uiTranslate("Remaining balance")}: ${money(getCustomerLedger(customer.name, "USD").remaining, "USD")}.`;
   };
   const items = () => Array.from(rows.querySelectorAll("tr")).map((row) => {
     const product = DB.products.find((item) => item.id === row.querySelector(".invoice-product").value);
@@ -369,12 +370,13 @@ function editInvoice(id = "") {
       const { product, qty, price, location } = lines[index];
       row.querySelector(".invoice-line-number").textContent = index + 1;
       const valid = product && Number.isSafeInteger(qty) && qty > 0 && Number.isFinite(price) && price >= 0;
+      const validCost = valid && product.costCurrency === currency;
       const total = valid ? Math.round(price * 100) * qty / 100 : 0;
       const win = valid ? Math.round((price - product.cost) * qty * 100) / 100 : 0;
       row.querySelector(".invoice-stock").textContent = product ? productStockAt(product, location) : "—";
       row.querySelector(".invoice-line-total").textContent = valid ? money(total, currency) : "—";
-      row.querySelector(".invoice-win").textContent = valid ? money(win, currency) : "—";
-      row.querySelector(".invoice-win-percent").textContent = valid && total ? `${(win / total * 100).toFixed(2)}%` : "—";
+      row.querySelector(".invoice-win").textContent = validCost ? money(win, currency) : "—";
+      row.querySelector(".invoice-win-percent").textContent = validCost && total ? `${(win / total * 100).toFixed(2)}%` : "—";
       row.querySelector(".invoice-remove").disabled = lines.length === 1;
     });
     const validLines = lines.filter(({ product, qty, price }) => product && Number.isSafeInteger(qty) && qty > 0 && Number.isFinite(price) && price >= 0);
@@ -489,7 +491,7 @@ function editInvoice(id = "") {
       return;
     }
     if (data.status === "Sent") {
-      const error = invoiceCreditError(customer, totals.total);
+      const error = invoiceCreditError(customer, totals.total, false, data.currency || "USD");
       if (error) { toast(error, "error"); return; }
     }
     let quantities;
@@ -505,7 +507,7 @@ function editInvoice(id = "") {
       id: draft?.id || uid("INV"), number, customer, customerEmail: data.customerEmail.trim(), customerPhone: data.customerPhone.trim(),
       currency: data.currency || "USD", priceType: data.priceType, date: data.date, dueDate: data.dueDate, status: data.status,
       discountRate: Number(data.discountRate), taxRate: Number(data.taxRate), taxAmount: totals.tax,
-      items: lines.map(({ product, qty, price, location }) => ({ productId: product.id, name: product.name, qty, price, cost: product.cost, location })),
+      items: lines.map(({ product, qty, price, location }) => ({ productId: product.id, name: product.name, qty, price, cost: product.cost, ...(product.costCurrency ? { costCurrency: product.costCurrency } : {}), location })),
       total: totals.total
     };
     return { data, customer, invoice, totals, quantities };

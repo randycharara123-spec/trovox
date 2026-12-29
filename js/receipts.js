@@ -318,7 +318,8 @@ function renderReceipts(container) {
     const priceCents = Math.round(product.price * 100);
     if (!Number.isSafeInteger(priceCents) || priceCents < 0) { toast("Product price is outside the supported range.", "error"); return false; }
     if (existing) existing.qty += 1;
-    else items.push({ productId: product.id, name: product.name, qty: 1, price: priceCents / 100, cost: product.cost });
+    else items.push({ productId: product.id, name: product.name, qty: 1, price: priceCents / 100, cost: product.cost,
+      ...(product.costCurrency ? { costCurrency: product.costCurrency } : {}) });
     renderItems();
     return true;
   }

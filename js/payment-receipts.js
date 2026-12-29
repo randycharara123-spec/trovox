@@ -42,6 +42,7 @@ function paymentReceiptFields(receipt) {
     ["Bank account", receipt.bankAccount],
     ["Payment reference", receipt.bankReference],
     ["Settlement date", formatDate(receipt.settlementDate)],
+    ["Clearing date", formatDate(receipt.clearingDate)],
     ["Transfer status", receipt.transferStatus],
     ["Check reference", receipt.checkReference],
     ["Check number", receipt.checkNumber],
@@ -123,9 +124,13 @@ function createInvoicePayment(data) {
     const transferStatus = data.transferStatus || "Cleared";
     if (!TRANSFER_STATUSES.includes(transferStatus)) throw new Error("Choose a valid transfer status.");
     if (data.settlementDate && !isDate(data.settlementDate)) throw new Error("Enter a valid settlement date.");
+    if (transferStatus === "Cleared" && (!isDate(data.clearingDate) || data.clearingDate > now())) {
+      throw new Error("Enter the actual clearing date, not a future date.");
+    }
     const attachment = data.attachment || "";
     if (attachment && !validReceiptAttachment(attachment)) throw new Error("Invalid payment attachment.");
     Object.assign(details, { transferStatus, attachment, settlementDate: data.settlementDate || "",
+      ...(transferStatus === "Cleared" ? { clearingDate: data.clearingDate } : {}),
       transferRail: TRANSFER_RAILS.includes(data.transferRail) ? data.transferRail : "",
       bankName: optionalText(data.bankName, 100), bankAccount: optionalText(data.bankAccount, 100),
       bankReference: optionalText(data.bankReference, 100) });
@@ -168,12 +173,20 @@ function printPaymentReceipt(receipt) {
 }
 
 // Pending transfers only count once they are marked cleared.
-function updateTransferStatus(id, status) {
+function updateTransferStatus(id, status, clearingDate = "") {
   const previous = JSON.parse(JSON.stringify(DB));
   try {
     const receipt = DB.receipts.find((entry) => entry.id === id);
     if (!receipt || receipt.transferStatus !== "Pending Verification" || !["Cleared", "Failed / Returned"].includes(status)) {
       throw new Error("Receipt not found.");
+    }
+    if (status === "Cleared") {
+      const parsed = new Date(`${clearingDate}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(clearingDate) || !Number.isFinite(parsed.getTime()) ||
+          parsed.toISOString().slice(0, 10) !== clearingDate || clearingDate > now()) {
+        throw new Error("Enter the actual clearing date, not a future date.");
+      }
+      receipt.clearingDate = clearingDate;
     }
     if (status === "Cleared" && receipt.kind === "invoicePayment") {
       const invoice = DB.invoices.find((entry) => entry.id === receipt.invoiceId);
@@ -192,6 +205,41 @@ function updateTransferStatus(id, status) {
     return false;
   }
   return true;
+}
+
+function reviewTransferClearingDate(id, clearingDate) {
+  const previous = JSON.parse(JSON.stringify(DB));
+  try {
+    const receipt = DB.receipts.find((entry) => entry.id === id);
+    const parsed = new Date(`${clearingDate}T00:00:00.000Z`);
+    if (!receipt || receipt.paymentMethod !== "Bank transfer" || !isClearedPayment(receipt) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(clearingDate) || !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== clearingDate || clearingDate > now()) {
+      throw new Error("Enter a valid clearing date for a cleared transfer.");
+    }
+    receipt.transferStatus = "Cleared";
+    receipt.clearingDate = clearingDate;
+    saveDB();
+  } catch (error) {
+    DB = previous;
+    toast(error.message, "error");
+    return false;
+  }
+  return true;
+}
+
+function askTransferClearingDate(id, review = false) {
+  const currentDate = DB.receipts.find((receipt) => receipt.id === id)?.clearingDate || "";
+  openModal("Clearing date", `<div class="field"><label for="transferClearingDate" data-i18n="Actual bank clearing date">Actual bank clearing date</label>
+    <input id="transferClearingDate" type="date" max="${now()}" value="${escapeHTML(currentDate)}" required></div>`,
+    `<button type="button" class="btn" id="confirmTransferClearing" data-i18n="Save">Save</button>
+     <button type="button" class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
+  document.getElementById("confirmTransferClearing").addEventListener("click", () => {
+    const input = document.getElementById("transferClearingDate");
+    if (!input.reportValidity()) return;
+    const saved = review ? reviewTransferClearingDate(id, input.value) : updateTransferStatus(id, "Cleared", input.value);
+    if (saved) { closeModal(); navigate("paymentreceipts"); }
+  });
 }
 
 function paymentSignatureDefault() {
@@ -252,6 +300,7 @@ function paymentMethodPanels() {
         ${field("paymentBankAccount", "Account / IBAN / Routing", `<input id="paymentBankAccount" name="bankAccount" maxlength="100" autocomplete="off" value="${escapeHTML(paymentSettings().bankAccount)}">`)}
         ${field("paymentBankReference", "Wire / transfer reference number", `<input id="paymentBankReference" name="bankReference" maxlength="100">`)}
         ${field("paymentSettlementDate", "Value / settlement date", `<input id="paymentSettlementDate" name="settlementDate" type="date" value="${now()}">`)}
+        ${field("paymentClearingDate", "Actual bank clearing date (if cleared)", `<input id="paymentClearingDate" name="clearingDate" type="date" max="${now()}">`)}
         ${field("paymentTransferStatus", "Transfer status", `<select id="paymentTransferStatus" name="transferStatus">${TRANSFER_STATUSES.map((status) => `<option value="${status}" data-i18n="${status}">${status}</option>`).join("")}</select>`)}
         ${field("paymentBankAttachment", "Transfer slip (optional)", `<input id="paymentBankAttachment" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">`, "pr-full")}
       </div>
@@ -426,6 +475,7 @@ function renderPaymentReceipts(container) {
         const balance = receipt.kind !== "invoicePayment" ? "—" : money(isClearedPayment(receipt) ? receipt.balanceDue : receipt.amountPayable, currency);
         return `<tr><td>${escapeHTML(receipt.number)}${isClearedPayment(receipt) ? "" : ` <span class="pr-badge pr-badge-warn" data-i18n="${escapeHTML(receipt.transferStatus)}">${escapeHTML(receipt.transferStatus)}</span>`}</td><td>${escapeHTML(formatDate(receipt.date))}</td><td>${escapeHTML(receipt.invoiceNumber || "—")}</td><td>${escapeHTML(receipt.customer)}</td><td>${money(receipt.amount, currency)}</td><td>${balance}</td><td><div class="receipt-actions">
           ${receipt.transferStatus === "Pending Verification" ? [["Cleared", "Mark cleared"], ["Failed / Returned", "Mark failed"]].map(([status, label]) => `<button type="button" class="btn btn-secondary btn-sm" data-transfer-status="${status}" data-transfer-id="${escapeHTML(receipt.id)}" data-i18n="${label}">${label}</button>`).join("") : ""}
+          ${receipt.paymentMethod === "Bank transfer" && isClearedPayment(receipt) ? `<button type="button" class="btn btn-secondary btn-sm" data-review-clearing="${escapeHTML(receipt.id)}" data-i18n="Review clearing date">Review clearing date</button>` : ""}
           <button type="button" class="btn btn-secondary btn-sm" data-print-payment="${escapeHTML(receipt.id)}" data-i18n="Print / Save as PDF">Print / Save as PDF</button>
           ${receipt.attachment && validReceiptAttachment(receipt.attachment) ? `<a class="btn btn-secondary btn-sm" href="${escapeHTML(receipt.attachment)}" download="receipt-attachment" data-i18n="Download attachment">Download attachment</a>` : ""}
           <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(text)}" data-i18n="WhatsApp">WhatsApp</a>
@@ -676,8 +726,10 @@ function renderPaymentReceipts(container) {
     toast("Receipt saved", "success");
   }
   container.querySelectorAll("[data-transfer-status]").forEach((button) => button.addEventListener("click", () => {
-    if (updateTransferStatus(button.dataset.transferId, button.dataset.transferStatus)) navigate("paymentreceipts");
+    if (button.dataset.transferStatus === "Cleared") askTransferClearingDate(button.dataset.transferId);
+    else if (updateTransferStatus(button.dataset.transferId, button.dataset.transferStatus)) navigate("paymentreceipts");
   }));
+  container.querySelectorAll("[data-review-clearing]").forEach((button) => button.addEventListener("click", () => askTransferClearingDate(button.dataset.reviewClearing, true)));
   container.querySelectorAll("[data-print-payment]").forEach((button) => button.addEventListener("click", () => {
     const receipt = DB.receipts.find((entry) => entry.kind !== "sale" && entry.kind !== "return" && entry.id === button.dataset.printPayment);
     if (!receipt) { toast("Receipt not found.", "error"); return; }

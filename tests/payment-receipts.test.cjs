@@ -52,7 +52,7 @@ function setup() {
   const form = element("invoicePaymentForm");
   form.data = {
     receiptNumber: "RCT-1001", invoiceId, invoiceNumber: "INV-1001", customerId, date: "2026-03-02", amount: "20.00", paymentMethod: "Cash",
-    bankName: "Example Bank", bankAccount: "123", bankReference: "Transfer 1", signature: " Jane "
+    bankName: "Example Bank", bankAccount: "123", bankReference: "Transfer 1", clearingDate: "2026-03-03", signature: " Jane "
   };
   context.renderPaymentReceipts(container);
   element("paymentManualChoice").hidden = true;
@@ -461,12 +461,56 @@ for (const [outcome, balance, status] of [["Cleared", 0, "Paid"], ["Failed / Ret
     assert.equal(f.context.summarizeDay(f.saved, "2026-03-02").categories.find((c) => c.key === "Invoice payment (non-cash)").total, 0);
     assert.match(f.context.formatPaymentReceipt(f.saved.receipts[0]), /Settlement status: Not settled/);
     assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].transferStatus, "Pending Verification");
-    assert.equal(f.context.updateTransferStatus(f.saved.receipts[0].id, outcome), true);
+    assert.equal(f.context.updateTransferStatus(f.saved.receipts[0].id, outcome, "2026-03-05"), true);
     assert.equal(f.context.invoiceBalanceCents(invoice()), balance);
     assert.equal(invoice().status, status);
     f.context.validateDB(JSON.parse(JSON.stringify(f.saved)));
   });
 }
+
+test("cleared bank transfers use the verified clearing date and legacy dates require review", () => {
+  const f = setup();
+  Object.assign(f.form.data, { paymentMethod: "Bank transfer", transferStatus: "Pending Verification" });
+  f.submit();
+  const id = f.saved.receipts[0].id;
+  assert.equal(f.context.updateTransferStatus(id, "Cleared", ""), false);
+  assert.equal(f.context.updateTransferStatus(id, "Cleared", "2026-02-30"), false);
+  assert.equal(f.context.updateTransferStatus(id, "Cleared", "2026-03-05"), true);
+  const total = (date) => f.context.summarizeDay(f.saved, date).categories.find((c) => c.key === "Invoice payment (non-cash)").total;
+  assert.equal(total("2026-03-02"), 0);
+  assert.equal(total("2026-03-05"), 20);
+  assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].clearingDate, "2026-03-05");
+  vm.runInContext('delete DB.receipts[0].clearingDate; saveDB()', f.context);
+  assert.equal(total("2026-03-02"), 0);
+  assert.equal(total("2026-03-05"), 0);
+  assert.equal(f.context.reviewTransferClearingDate(id, "2026-03-06"), true);
+  assert.equal(total("2026-03-06"), 20);
+  assert.equal(f.context.reviewTransferClearingDate(id, "2026-03-07"), true);
+  assert.equal(total("2026-03-06"), 0);
+  assert.equal(total("2026-03-07"), 20);
+});
+
+test("a transfer initially recorded as cleared requires an actual clearing date", () => {
+  const f = setup();
+  Object.assign(f.form.data, { paymentMethod: "Bank transfer", clearingDate: "" });
+  f.submit();
+  assert.equal(f.saved, undefined);
+  assert.match(f.messages.at(-1), /clearing date/i);
+  f.form.data.clearingDate = "2026-03-04";
+  f.submit();
+  assert.equal(f.saved.receipts[0].clearingDate, "2026-03-04");
+  assert.equal(f.context.summarizeDay(f.saved, "2026-03-04").categories.find((c) => c.key === "Invoice payment (non-cash)").total, 20);
+});
+
+test("legacy account bank transfers retain a reviewed clearing date", () => {
+  const f = setup();
+  vm.runInContext(`DB.receipts.push({id:"old-bank", number:"RCT-OLD", date:"2026-03-01",
+    customer:"Green Market", amount:15, paymentMethod:"Bank transfer", signature:"Jane"}); saveDB();`, f.context);
+  assert.equal(f.context.summarizeDay(f.saved, "2026-03-01").categories.find((c) => c.key === "Account payment (non-cash)").total, 0);
+  assert.equal(f.context.reviewTransferClearingDate("old-bank", "2026-03-04"), true);
+  assert.equal(f.context.summarizeDay(f.saved, "2026-03-04").categories.find((c) => c.key === "Account payment (non-cash)").total, 15);
+  assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].clearingDate, "2026-03-04");
+});
 
 test("crypto network is required for new payments but older receipts remain valid", () => {
   const f = setup();
