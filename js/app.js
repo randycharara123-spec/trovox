@@ -464,7 +464,7 @@ function navigate(tab) {
     if (item.dataset.tab==="settings") item.hidden=AUTH_ROLE!=="admin";
   });
   document.getElementById("dashboardLanguage").hidden=selected!=="dashboard";
-  document.getElementById("headerProfile").hidden=false;
+  document.getElementById("headerProfile").hidden=!!allowed && !allowed.includes("profile");
   document.getElementById("overviewProfile")?.setAttribute("aria-expanded", String(selected === "profile"));
   updateOverviewProfile();
   if (typeof ensureNotifications === "function") ensureNotifications();

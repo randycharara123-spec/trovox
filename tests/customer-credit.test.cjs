@@ -102,6 +102,16 @@ test("customer row context menu opens the requested action for the selected cust
   open();
   documentHandlers.click({ target: { closest() { return null; } } });
   assert.equal(menu.hidden, true);
+  context.allowedTabs = () => ["receipt", "accounts"];
+  context.renderAccounts(container);
+  assert.match(container.innerHTML, /data-customer-action="statement"/);
+  assert.doesNotMatch(container.innerHTML, /data-customer-action="(?:invoice|return|receipt)"/);
+  const previousCalls = calls.length;
+  for (const action of ["invoice", "return", "receipt"]) {
+    open();
+    select(action);
+  }
+  assert.equal(calls.length, previousCalls);
 });
 
 test("customer credit settings survive backups and old records remain unconfigured", () => {

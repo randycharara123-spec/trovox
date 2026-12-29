@@ -174,6 +174,8 @@ function renderUtilities(container, page = "expenses") {
           <div class="purchase-control"><input id="purchaseVendor" name="vendor" list="purchaseVendors" placeholder="Supplier..." maxlength="200" autocomplete="off" required><datalist id="purchaseVendors">${suppliers.map((name) => `<option value="${escapeHTML(name)}"></option>`).join("")}</datalist><span class="purchase-control-chevron" aria-hidden="true">⌄</span></div></div>
         <div class="field"><label for="purchaseLocation" data-i18n="Receiving location">Receiving location</label>
           <div class="purchase-control purchase-location-control"><span class="purchase-store-icon" aria-hidden="true">▦</span><select id="purchaseLocation" name="location"><option value="Store" data-i18n="Store" selected>Store</option><option value="Warehouse" data-i18n="Warehouse">Warehouse</option></select><span class="purchase-control-chevron" aria-hidden="true">⌄</span></div></div>
+        <div class="field purchase-date"><label for="purchaseDate" data-i18n="Purchase date">Purchase date</label>
+          <div class="purchase-control purchase-date-control"><input id="purchaseDate" name="date" type="date" value="${initialDate}" required></div></div>
       </div>
       <section class="purchase-items-card" aria-labelledby="purchaseItemsHeading">
         <h3 id="purchaseItemsHeading" data-i18n="Items">Items</h3>
@@ -187,8 +189,6 @@ function renderUtilities(container, page = "expenses") {
       <button type="button" class="purchase-add-item" id="addPurchaseItem" aria-label="Add item" data-i18n-aria-label="Add item"><span aria-hidden="true">+</span><span data-i18n="Add item">Add item</span></button>
       </section>
       <div class="purchase-footer-summary">
-        <div class="field purchase-date"><label for="purchaseDate" data-i18n="Purchase date">Purchase date</label>
-          <div class="purchase-control purchase-date-control"><span aria-hidden="true">▣</span><input id="purchaseDate" name="date" type="date" value="${initialDate}" required></div></div>
         <div class="field purchase-tax"><label for="purchaseTax" data-i18n="Tax (%)">Tax (%)</label>
           <input id="purchaseTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("purchase")}" required></div>
         <div class="purchase-grand-total"><span data-i18n="Total">Total</span><output id="purchaseTotal" aria-live="polite">$0.00</output></div>

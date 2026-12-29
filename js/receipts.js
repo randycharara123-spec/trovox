@@ -153,6 +153,12 @@ function setupCryptoPayment(amountDue) {
 }
 
 function renderReceipts(container) {
+  const canUsePaymentReceipts = () => {
+    const allowed = typeof allowedTabs === "function" ? allowedTabs() : null;
+    return !allowed || allowed.includes("paymentreceipts");
+  };
+  const visibleReceipts = DB.receipts.filter((receipt) =>
+    canUsePaymentReceipts() || receipt.kind === "sale" || receipt.kind === "return");
   const items = [];
   let mode = "sale";
   container.innerHTML = `
@@ -218,7 +224,7 @@ function renderReceipts(container) {
           </aside>
           <div class="pos-mobilebar"><span><span data-i18n="Total">Total</span><strong id="receiptMobileTotal"></strong></span><button class="btn pos-save" type="submit" data-i18n="Save and Print">Save and Print</button></div>
         </form>
-        <details class="receipt-payment"><summary data-i18n="Record account payment">Record account payment</summary>
+        ${canUsePaymentReceipts() ? `<details class="receipt-payment"><summary data-i18n="Record account payment">Record account payment</summary>
           <form id="accountPaymentForm" class="account-payment-receipt" data-explicit-save>
             <header class="account-payment-heading"><div><strong>Trovox</strong><h3 data-i18n="Payment Receipt">Payment Receipt</h3></div><span class="badge badge-blue" data-i18n="Unlinked account payment">Unlinked account payment</span></header>
             <p class="muted" data-i18n="Receipts credit the customer's account on the receipt date. They do not mark invoices as paid or change accounting totals.">Receipts credit the customer's account on the receipt date. They do not mark invoices as paid or change accounting totals.</p>
@@ -230,11 +236,11 @@ function renderReceipts(container) {
             <div class="field full"><label for="paymentSignature" data-i18n="Signature (typed name)">Signature (typed name)</label><input id="paymentSignature" name="signature" required></div>
             </div><div class="account-payment-actions"><button class="btn btn-secondary" type="submit" value="save" data-i18n="Save receipt">Save receipt</button><button class="btn" type="submit" value="print" data-i18n="Save and print / PDF">Save and print / PDF</button></div>
           </form>
-        </details>
+        </details>` : ""}
     </div>
     <div class="panel pos-log"><div class="panel-header"><h2 data-i18n="Cash Sales log">Cash Sales log</h2>${sectionSearchMarkup("saleLogSearch", "Search cash sales")}</div>
       <div class="panel-body"><div class="table-wrap"><table id="saleLogTable"><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Customer">Customer</th><th data-i18n="Payment method">Payment method</th><th class="text-right" data-i18n="Amount">Amount</th><th data-i18n="Actions">Actions</th></tr></thead>
-        <tbody>${DB.receipts.slice().reverse().map((r) => {
+        <tbody>${visibleReceipts.slice().reverse().map((r) => {
           const text = formatReceipt(r);
           const customer = DB.customers.find((c) => c.id === r.customerId || c.name === r.customer);
           const email = customer?.email || "";
@@ -480,8 +486,9 @@ function renderReceipts(container) {
       }
     }
   });
-  document.getElementById("accountPaymentForm").addEventListener("submit", (event) => {
+  document.getElementById("accountPaymentForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!canUsePaymentReceipts()) return;
     const payment = event.currentTarget;
     if (!payment.reportValidity()) return;
     const data = Object.fromEntries(new FormData(payment)), customer = DB.customers.find((c) => c.id === data.customer);
@@ -501,7 +508,7 @@ function renderReceipts(container) {
     }
   });
   container.querySelectorAll("[data-print-receipt]").forEach((button) => button.addEventListener("click", () => {
-    const receipt = DB.receipts.find((r) => r.id === button.dataset.printReceipt);
+    const receipt = visibleReceipts.find((r) => r.id === button.dataset.printReceipt);
     if (!receipt) { toast("Receipt not found.", "error"); return; }
     printSaleReceipt(receipt);
   }));
