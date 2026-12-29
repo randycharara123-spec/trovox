@@ -1013,6 +1013,33 @@ details[hidden], tbody tr[hidden] { display: none !important; }
   .table-wrap > table { min-width: 600px; }
   .table-wrap > table.invoice-items { min-width: 1300px; }
 }
+@media screen and (max-width: 760px) {
+  body { font-size: 15px; }
+  .content { padding: 12px 3% 24px; }
+  .modal-backdrop { padding: 2%; }
+  .modal { max-height: 96vh; max-height: 96dvh; }
+  .modal-header, .modal-footer { padding: 10px 12px; }
+  .modal-header h2 { font-size: 18px; }
+  .modal-body { padding: 12px; }
+  .form-grid { gap: 10px; }
+  .field { min-width: 0; gap: 4px; }
+  .field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    min-width: 0; padding-block: 7px; font-size: 16px;
+  }
+  .modal-footer .btn { min-height: 44px; padding: 7px 12px; }
+  .customer-form { gap: 10px; }
+  .customer-form-section { padding: 10px; }
+  .customer-form-section h3 { margin-bottom: 8px; }
+  .modal:has(#eodDate) .eod-controls.form-grid,
+  .modal:has(#eodDate) .eod-cash { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .modal:has(#eodDate) .eod-controls > .field:last-child { grid-column: 1 / -1; }
+  .modal:has(#eodDate) .eod-report-heading { margin-top: 8px; gap: 4px 12px; }
+  .modal:has(#eodDate) .eod-report-heading p { margin-bottom: 4px; }
+  .modal:has(#eodDate) .modal-body > p { margin: 8px 0; }
+  .modal:has(#eodDate) .eod-cash { margin-top: 10px; }
+  .modal:has(#eodDate) table { font-size: 13px; }
+  .modal:has(#eodDate) th, .modal:has(#eodDate) td { padding: 7px 4px; overflow-wrap: anywhere; }
+}
 @media (max-width: 400px) {
   .mobile-nav-ready .topbar { padding-inline: 12px; }
   .dashboard-card { padding: 8px; }
