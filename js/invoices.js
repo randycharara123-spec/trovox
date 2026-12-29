@@ -84,28 +84,63 @@ function renderInvoices(container) {
 function viewInvoice(id) {
   const invoice = DB.invoices.find((item) => item.id === id);
   if (!invoice) { toast("Invoice not found.", "error"); return; }
-  const currency = invoice.currency || "USD";
-  const totals = invoiceTotals(invoice.items, invoice.discountRate || 0, invoice.taxRate || 0);
-  openModal(invoice.number, `<p><strong data-i18n="Customer">Customer</strong>: ${escapeHTML(invoice.customer)}<br>
-    <strong data-i18n="Date">Date</strong>: ${formatDate(invoice.date)}<br>
-    ${invoice.dueDate ? `<strong data-i18n="Due date">Due date</strong>: ${formatDate(invoice.dueDate)}<br>` : ""}
-    <strong data-i18n="Status">Status</strong>: <span data-i18n="${escapeHTML(invoice.status)}">${escapeHTML(invoice.status)}</span><br>
-    <strong data-i18n="Currency">Currency</strong>: ${escapeHTML(currency)}</p>
-    <div class="table-wrap"><table><thead><tr><th data-i18n="Description">Description</th><th class="text-right" data-i18n="Quantity">Quantity</th><th class="text-right" data-i18n="Price">Price</th><th class="text-right" data-i18n="Total">Total</th></tr></thead><tbody>
-    ${invoice.items.map((item) => `<tr><td>${escapeHTML(item.name)}</td><td class="text-right">${item.qty}</td><td class="text-right">${money(item.price, currency)}</td><td class="text-right">${money(item.qty * item.price, currency)}</td></tr>`).join("")}</tbody></table></div>
-    <p><span data-i18n="Items Total">Items Total</span>: ${money(totals.itemsTotal, currency)}<br>
-    <span data-i18n="Discount">Discount</span> (${invoice.discountRate || 0}%): ${money(totals.discount, currency)}<br>
-    <span data-i18n="Tax">Tax</span> (${invoice.taxRate || 0}%): ${money(totals.tax, currency)}<br>
-    <strong data-i18n="Total">Total</strong>: ${money(invoice.total, currency)}</p>`,
-  `<button class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button>`);
+  const totals = savedInvoiceTotals(invoice);
+  openModal(invoice.number, salesDocumentMarkup("Invoice", invoice, totals, invoice.total),
+    `<button class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button>`);
 }
 
-function invoiceTotals(items, discountRate, taxRate) {
-  const itemsCents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
-  const discountCents = Math.round(itemsCents * discountRate / 100);
-  const taxCents = Math.round((itemsCents - discountCents) * taxRate / 100);
-  return { itemsTotal: itemsCents / 100, discount: discountCents / 100,
-    tax: taxCents / 100, total: (itemsCents - discountCents + taxCents) / 100 };
+function salesDocumentMarkup(type, data, totals, total) {
+  const label = (key) => `<span data-i18n="${escapeHTML(key)}">${escapeHTML(typeof uiTranslate === "function" ? uiTranslate(key) : key)}</span>`;
+  const value = (text) => escapeHTML(text || "—");
+  const linkedInvoice = data.invoiceId ? DB.invoices.find((invoice) => invoice.id === data.invoiceId) : null;
+  const currency = data.currency || linkedInvoice?.currency || "USD";
+  const amount = (number) => escapeHTML(money(number, currency));
+  const date = (text) => text ? escapeHTML(formatDate(text)) : "—";
+  const row = (key, text) => `<div><dt>${label(key)}</dt><dd>${text}</dd></div>`;
+  const contact = [data.customerEmail || linkedInvoice?.customerEmail, data.customerPhone || linkedInvoice?.customerPhone]
+    .filter(Boolean).map(value).join("<br>");
+  return `<article class="sales-document">
+    <header class="sales-document-header"><h2>${label(type)}</h2></header>
+    <div class="sales-document-body">
+      <div class="sales-document-meta">
+        <div class="sales-document-parties">
+          <section><h3>${label("Customer")}</h3><strong>${value(data.customer)}</strong><p>${label("Address")}: ${label("Not specified")}<br>${contact || `${label("Contact")}: ${label("Not specified")}`}</p></section>
+          <section><h3>${label("Delivery to")}</h3><p>${label("Not specified")}</p></section>
+        </div>
+        <dl class="sales-document-details">
+          ${row("Document #", value(data.number))}${row("Issue date", date(data.date))}
+          ${row("P.O. #", "—")}${row("Due date", date(data.dueDate))}
+          ${row("Currency", value(currency))}
+          ${data.status ? row("Status", label(data.status)) : ""}
+          ${linkedInvoice ? row("Invoice", value(linkedInvoice.number)) : ""}
+        </dl>
+      </div>
+      <section class="sales-document-issuer"><h3>${label("Company details")}</h3><p>${label("Company name")}: ${label("Not specified")}<br>${label("Address")}: ${label("Not specified")}<br>${label("Contact")}: ${label("Not specified")}</p></section>
+      ${data.reason ? `<p class="sales-document-reason"><strong>${label("Reason")}:</strong> ${value(data.reason)}</p>` : ""}
+      ${data.items?.length ? `<div class="sales-document-table-wrap" tabindex="0" role="region" aria-label="${escapeHTML(typeof uiTranslate === "function" ? uiTranslate("Line items") : "Line items")}" data-i18n-aria-label="Line items"><table class="sales-document-table">
+        <thead><tr><th>${label("Description")}</th><th>${label("Unit price")}</th><th>${label("Qty")}</th><th>${label("Amount")}</th></tr></thead>
+        <tbody>${data.items.map((item) => `<tr><td>${value(item.name)}</td><td>${amount(item.price)}</td><td>${escapeHTML(item.qty)}</td><td>${amount(item.qty * item.price)}</td></tr>`).join("")}</tbody>
+      </table></div>` : `<p class="sales-document-empty">${label("No line item details available")}</p>`}
+      <div class="sales-document-bottom"><dl class="sales-document-totals">
+        ${row("Subtotal", totals ? amount(totals.itemsTotal) : label("Unavailable"))}
+        ${totals && (data.discountRate || totals.discount) ? row("Discount", `${escapeHTML(data.discountRate || 0)}% &minus; ${amount(totals.discount)}`) : ""}
+        ${row(data.taxInclusive ? "Tax included" : "Tax", totals ? `${escapeHTML(data.taxRate || 0)}% ${data.taxInclusive ? "" : "&plus; "}${amount(totals.tax)}` : label("Unavailable"))}
+        <div class="sales-document-total"><dt>${label("Total")}</dt><dd>${amount(total)}</dd></div>
+      </dl></div>
+      <div class="sales-document-signature"><span>${label("Authorized signature")}</span></div>
+      <footer class="sales-document-footer"><section><h3>${label("Terms & conditions")}</h3><p>${label("Not specified")}</p></section><section><h3>${label("Payment instructions")}</h3><p>${label("Not specified")}</p></section><p class="sales-document-thanks">${label("Thank you for using Trovox!")}</p></footer>
+    </div><div class="sales-document-accent" aria-hidden="true"></div>
+  </article>`;
+}
+
+function savedInvoiceTotals(invoice) {
+  if (!invoice.items.length) return null;
+  const totals = invoiceTotals(invoice.items, invoice.discountRate || 0, invoice.taxRate || 0, invoice.taxInclusive);
+  return Math.round(totals.total * 100) === Math.round(invoice.total * 100) ? totals : null;
+}
+
+function invoiceTotals(items, discountRate, taxRate, inclusive = false) {
+  return salesDocumentTotals(items, discountRate, taxRate, inclusive);
 }
 
 function invoiceStockQuantities(lines) {
@@ -128,7 +163,8 @@ function invoiceStockQuantities(lines) {
   return quantities;
 }
 
-function invoiceCreditError(name, total, receipt = false) {
+function invoiceCreditError(name, total, receipt = false, currency = "USD") {
+  if (currency !== "USD") return "Non-USD credit invoices require a currency-aware credit limit.";
   const customer = DB.customers.find((item) => item.name.trim().toLowerCase() === name.trim().toLowerCase());
   if (!customer || customer.allowCredit !== true) return receipt ? "Enable credit for this customer before saving a credit receipt." : "Enable credit for this customer before saving a sent invoice.";
   if (customer.creditLimit == null) return receipt ? "Set a credit limit for this customer before saving a credit receipt." : "Set a credit limit for this customer before saving a sent invoice.";
@@ -293,6 +329,7 @@ function editInvoice(id = "") {
     toast("A product in this draft no longer exists.", "error");
     return;
   }
+  const inclusive = draft ? draft.taxInclusive === true : true;
   openModal("New invoice", `
     <form id="invoiceForm" class="document-form" data-explicit-save>
       <section id="invoiceDetailsTab" class="invoice-section invoice-details" aria-labelledby="invoiceHeaderTitle">
@@ -305,8 +342,8 @@ function editInvoice(id = "") {
           <div class="field"><label for="invoiceCurrency" data-i18n="Currency">Currency</label><select id="invoiceCurrency" name="currency">${SUPPORTED_CURRENCIES.map((currency) => `<option value="${currency}" ${currency === "USD" ? "selected" : ""}>${currency}</option>`).join("")}</select></div>
           <div class="field document-date"><label for="invoiceDate" data-i18n="Date">Date</label><input id="invoiceDate" name="date" type="date" value="${now()}" required></div>
           <div class="field"><label for="invoiceDueDate" data-i18n="Due date">Due date</label><input id="invoiceDueDate" name="dueDate" type="date"></div>
-          <div class="field"><label for="invoicePriceType" data-i18n="Price type">Price type</label><select id="invoicePriceType" name="priceType"><option value="Standard" data-i18n="Standard">Standard</option></select></div>
           <div class="field"><label for="invoiceStatus" data-i18n="Status">Status</label><select id="invoiceStatus" name="status"><option value="Draft" data-i18n="Draft">Draft</option><option value="Sent" data-i18n="Sent">Sent</option><option value="Paid" data-i18n="Paid">Paid</option></select></div>
+          <div class="field"><label for="invoicePriceType" data-i18n="Price type">Price type</label><select id="invoicePriceType" name="priceType"><option value="Standard" data-i18n="Standard">Standard</option></select></div>
         </div>
         <p id="invoiceCreditStatus" class="muted" role="status" data-i18n-live></p>
       </section>
@@ -323,7 +360,7 @@ function editInvoice(id = "") {
         <div class="document-summary">
             <div class="field"><label data-i18n="Items Total">Items Total</label><strong id="invoiceItemsTotal"></strong></div>
             <div class="field"><label for="invoiceDiscount" data-i18n="Discount (%)">Discount (%)</label><input id="invoiceDiscount" name="discountRate" type="number" min="0" max="100" step=".01" value="0" required><span id="invoiceDiscountAmount"></span></div>
-            <div class="field"><label for="invoiceTax" data-i18n="Tax (%)">Tax (%)</label><input id="invoiceTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" required><span id="invoiceTaxAmount"></span></div>
+            <div class="field"><label for="invoiceTax" data-i18n="${inclusive ? "Tax included (%)" : "Tax (%)"}">${inclusive ? "Tax included (%)" : "Tax (%)"}</label><input id="invoiceTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" required><span id="invoiceTaxAmount"></span></div>
             <div class="field"><label data-i18n="Invoice total">Invoice total</label><strong id="invoiceTotal"></strong></div>
         </div>
         <p class="muted" data-i18n="Discount is applied first; tax is calculated on the discounted total.">Discount is applied first; tax is calculated on the discounted total.</p>
@@ -353,9 +390,9 @@ function editInvoice(id = "") {
       status.textContent = invoiceCreditError(name, total);
       return;
     }
-    const error = form.elements.status.value === "Sent" ? invoiceCreditError(name, total) : "";
     const currency = form.elements.currency?.value || "USD";
-    status.textContent = error || `${uiTranslate("Credit Limit")}: ${money(customer.creditLimit, currency)}. ${uiTranslate("Remaining balance")}: ${money(getCustomerLedger(customer.name).remaining, currency)}.`;
+    const error = form.elements.status.value === "Sent" ? invoiceCreditError(name, total, false, currency) : "";
+    status.textContent = error || `${uiTranslate("Credit Limit")}: ${money(customer.creditLimit, "USD")}. ${uiTranslate("Remaining balance")}: ${money(getCustomerLedger(customer.name, "USD").remaining, "USD")}.`;
   };
   const items = () => Array.from(rows.querySelectorAll("tr")).map((row) => {
     const product = DB.products.find((item) => item.id === row.querySelector(".invoice-product").value);
@@ -365,26 +402,29 @@ function editInvoice(id = "") {
   const update = () => {
     const currency = form.elements.currency?.value || "USD";
     const lines = items();
+    const tax = Number(form.elements.taxRate.value);
+    const validTax = Number.isFinite(tax) && tax >= 0 && tax <= 100 ? tax : 0;
     rows.querySelectorAll("tr").forEach((row, index) => {
       const { product, qty, price, location } = lines[index];
       row.querySelector(".invoice-line-number").textContent = index + 1;
       const valid = product && Number.isSafeInteger(qty) && qty > 0 && Number.isFinite(price) && price >= 0;
+      const validCost = valid && product.costCurrency === currency;
       const total = valid ? Math.round(price * 100) * qty / 100 : 0;
-      const win = valid ? Math.round((price - product.cost) * qty * 100) / 100 : 0;
+      const net = valid && inclusive ? total - invoiceTotals([{ price, qty }], 0, validTax, true).tax : total;
+      const win = validCost ? Math.round((net - product.cost * qty) * 100) / 100 : 0;
       row.querySelector(".invoice-stock").textContent = product ? productStockAt(product, location) : "—";
       row.querySelector(".invoice-line-total").textContent = valid ? money(total, currency) : "—";
-      row.querySelector(".invoice-win").textContent = valid ? money(win, currency) : "—";
-      row.querySelector(".invoice-win-percent").textContent = valid && total ? `${(win / total * 100).toFixed(2)}%` : "—";
+      row.querySelector(".invoice-win").textContent = validCost ? money(win, currency) : "—";
+      row.querySelector(".invoice-win-percent").textContent = validCost && net ? `${(win / net * 100).toFixed(2)}%` : "—";
       row.querySelector(".invoice-remove").disabled = lines.length === 1;
     });
     const validLines = lines.filter(({ product, qty, price }) => product && Number.isSafeInteger(qty) && qty > 0 && Number.isFinite(price) && price >= 0);
     const discount = Number(form.elements.discountRate.value);
-    const tax = Number(form.elements.taxRate.value);
     const totals = invoiceTotals(validLines, Number.isFinite(discount) && discount >= 0 && discount <= 100 ? discount : 0,
-      Number.isFinite(tax) && tax >= 0 && tax <= 100 ? tax : 0);
+      validTax, inclusive);
     document.getElementById("invoiceItemsTotal").textContent = money(totals.itemsTotal, currency);
     document.getElementById("invoiceDiscountAmount").textContent = `− ${money(totals.discount, currency)}`;
-    document.getElementById("invoiceTaxAmount").textContent = `+ ${money(totals.tax, currency)}`;
+    document.getElementById("invoiceTaxAmount").textContent = `${inclusive ? "" : "+ "}${money(totals.tax, currency)}`;
     document.getElementById("invoiceTotal").textContent = money(totals.total, currency);
     updateCreditStatus(totals.total);
   };
@@ -483,13 +523,13 @@ function editInvoice(id = "") {
       toast("Choose valid products, prices, and whole-number quantities.", "error");
       return;
     }
-    const totals = invoiceTotals(lines, Number(data.discountRate), Number(data.taxRate));
+    const totals = invoiceTotals(lines, Number(data.discountRate), Number(data.taxRate), inclusive);
     if (!Number.isSafeInteger(Math.round(totals.itemsTotal * 100)) || !Number.isSafeInteger(Math.round(totals.total * 100))) {
       toast("Invoice total is outside the supported range.", "error");
       return;
     }
     if (data.status === "Sent") {
-      const error = invoiceCreditError(customer, totals.total);
+      const error = invoiceCreditError(customer, totals.total, false, data.currency || "USD");
       if (error) { toast(error, "error"); return; }
     }
     let quantities;
@@ -504,8 +544,8 @@ function editInvoice(id = "") {
     const invoice = {
       id: draft?.id || uid("INV"), number, customer, customerEmail: data.customerEmail.trim(), customerPhone: data.customerPhone.trim(),
       currency: data.currency || "USD", priceType: data.priceType, date: data.date, dueDate: data.dueDate, status: data.status,
-      discountRate: Number(data.discountRate), taxRate: Number(data.taxRate), taxAmount: totals.tax,
-      items: lines.map(({ product, qty, price, location }) => ({ productId: product.id, name: product.name, qty, price, cost: product.cost, location })),
+      discountRate: Number(data.discountRate), taxRate: Number(data.taxRate), taxAmount: totals.tax, taxInclusive: inclusive,
+      items: lines.map(({ product, qty, price, location }) => ({ productId: product.id, name: product.name, qty, price, cost: product.cost, ...(product.costCurrency ? { costCurrency: product.costCurrency } : {}), location })),
       total: totals.total
     };
     return { data, customer, invoice, totals, quantities };

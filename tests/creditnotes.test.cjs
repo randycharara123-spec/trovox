@@ -68,6 +68,47 @@ test("linked partial credits allocate invoice rounding without over-crediting", 
   assert.equal(vm.runInContext("savedCreditTotals(DB.creditNotes[1])", context), null);
 });
 
+test("inclusive linked credits preserve original tax and allocate rounding across partial returns", () => {
+  const context = setup();
+  const result = vm.runInContext(`(() => {
+    const invoice = DB.invoices[0];
+    invoice.items = [{productId: DB.products[0].id, name: DB.products[0].name, qty: 3, price: 0.05, cost: 0}];
+    Object.assign(invoice, { discountRate: 0, taxRate: 11, taxInclusive: true, taxAmount: 0.01, total: 0.15 });
+    for (let i = 0; i < 3; i++) {
+      const note = buildCreditNote({number: "CN-I" + i, customer: invoice.customer, date: invoice.date, reason: ""},
+        [{...invoice.items[0], qty: 1, invoiceLine: 0}], invoice.id);
+      DB.creditNotes.push(note);
+    }
+    const restored = validateDB(JSON.parse(JSON.stringify(DB)));
+    return { notes: restored.creditNotes, net: restored.creditNotes.map(creditNoteNet),
+      totals: DB.creditNotes.map(savedCreditTotals) };
+  })()`, context);
+  assert.deepEqual(Array.from(result.notes, (note) => note.amount), [0.05, 0.05, 0.05]);
+  assert.deepEqual(Array.from(result.notes, (note) => note.taxAmount), [0, 0.01, 0]);
+  assert.deepEqual(Array.from(result.net), [0.05, 0.04, 0.05]);
+  assert.deepEqual(Array.from(result.totals, (totals) => totals.tax), [0, 0.01, 0]);
+  assert.throws(() => vm.runInContext("DB.creditNotes[1].taxAmount = 0; validateDB(DB)", context), /linked credit note/);
+  assert.throws(() => vm.runInContext("delete DB.creditNotes[1].taxAmount; validateDB(DB)", context), /requires items and tax/);
+});
+
+test("credits against legacy tax-exclusive invoices keep their original calculation", () => {
+  const context = setup();
+  const result = vm.runInContext(`(() => {
+    const invoice = DB.invoices[0];
+    invoice.items[0].price = 111;
+    invoice.items[0].qty = 1;
+    Object.assign(invoice, { discountRate: 0, taxRate: 11, taxAmount: 12.21, total: 123.21 });
+    DB.settings = validateSettings({ taxRules: [{ id: "vat", name: "VAT", rate: 20 }], salesTaxId: "vat" });
+    const note = buildCreditNote({number: "CN-OLD", customer: invoice.customer, date: invoice.date, reason: ""},
+      [{...invoice.items[0], invoiceLine: 0}], invoice.id);
+    DB.creditNotes.push(note);
+    return validateDB(JSON.parse(JSON.stringify(DB))).creditNotes[0];
+  })()`, context);
+  assert.equal(result.amount, 123.21);
+  assert.equal(result.taxRate, 11);
+  assert.equal(result.taxInclusive, undefined);
+});
+
 test("standalone credit notes retain editable amounts and legacy notes remain valid", () => {
   const context = setup();
   const result = vm.runInContext(`(() => {
@@ -110,39 +151,55 @@ test("credit drafts persist without reserving quantities or affecting accounting
   assert.equal(result.daily, 1);
 });
 
-test("invoice and credit prints include the Trovox footer and preserve credit rounding", () => {
+test("invoice and credit prints share the document layout and preserve credit rounding", () => {
   const context = setup();
   let html = "", prints = 0, message = "";
   context.document.documentElement = { lang: "en", dir: "ltr" };
-  context.window = { open: () => ({
-    document: { write(value) { html = value; }, close() {} },
+  context.document.baseURI = "https://example.test/";
+  let stylesheetLoaded = true;
+  const printWindow = {
+    document: { write(value) { html = value; printWindow.onload = null; }, close() {}, querySelector() { return { sheet: stylesheetLoaded }; } },
     focus() {}, print() { prints++; }
-  }) };
+  };
+  context.window = { open: () => printWindow };
   context.uiTranslate = (value) => value;
   context.toast = (value) => { message = value; };
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/pdf.js"), "utf8"), context);
   context.printDocument("invoice", vm.runInContext("DB.invoices[0].id", context));
-  assert.match(html, /Invoice INV-1001/);
-  assert.match(html, /<footer>Thank you for using Trovox!<\/footer>/);
+  assert.match(html, /sales-document-header[\s\S]*Invoice/);
+  assert.match(html, /INV-1001/);
+  assert.match(html, /css\/document-view\.css/);
+  assert.equal(prints, 0);
+  printWindow.onload();
   context.printCreditDocument({
     number: "CN-1", customer: "<customer>", date: "2026-01-01",
     reason: "<reason>", currency: "USD", discountRate: 10, taxRate: 0,
     amount: 0.05, items: [{ name: "<item>", qty: 1, price: 0.05 }]
   }, { itemsTotal: 0.05, discount: 0, tax: 0 });
-  assert.match(html, /Credit note CN-1/);
+  assert.match(html, /sales-document-header[\s\S]*Credit note/);
+  assert.match(html, /CN-1/);
   assert.match(html, /&lt;customer&gt;/);
   assert.match(html, /&lt;reason&gt;/);
   assert.match(html, /&lt;item&gt;/);
-  assert.match(html, /Discount \(10%\): − \$0\.00/);
-  assert.match(html, /<h2 class="right">Total: \$0\.05<\/h2>/);
-  assert.match(html, /<footer>Thank you for using Trovox!<\/footer>/);
+  assert.match(html, /Discount<\/span><\/dt><dd>10% &minus; \$0\.00/);
+  assert.match(html, /sales-document-total[\s\S]*?\$0\.05/);
+  assert.match(html, /Terms &amp; conditions/);
+  assert.match(html, /Thank you for using Trovox!/);
+  printWindow.onload();
   assert.equal(prints, 2);
   context.printCreditDocument({
     number: "CN-OLD", customer: "Customer", date: "2026-01-01", reason: "Adjustment", amount: 4
   }, null);
-  assert.match(html, /Credit note CN-OLD/);
-  assert.match(html, /<h2 class="right">Total: \$4\.00<\/h2>/);
-  assert.doesNotMatch(html, /<table>|Items Total/);
+  assert.match(html, /CN-OLD/);
+  assert.match(html, /sales-document-total[\s\S]*?\$4\.00/);
+  assert.doesNotMatch(html, /<table/);
+  assert.match(html, /Unavailable/);
+  printWindow.onload();
+  assert.equal(prints, 3);
+  stylesheetLoaded = false;
+  context.printDocument("invoice", vm.runInContext("DB.invoices[0].id", context));
+  printWindow.onload();
+  assert.match(message, /styling/);
   assert.equal(prints, 3);
   context.window.open = () => null;
   context.printDocument("invoice", vm.runInContext("DB.invoices[0].id", context));
@@ -150,11 +207,25 @@ test("invoice and credit prints include the Trovox footer and preserve credit ro
   assert.equal(prints, 3);
 });
 
+test("saved invoices with inconsistent or absent item totals do not display fabricated breakdowns", () => {
+  const context = setup();
+  const invoice = vm.runInContext("DB.invoices[0]", context);
+  assert.ok(context.savedInvoiceTotals(invoice));
+  invoice.total += 1;
+  assert.equal(context.savedInvoiceTotals(invoice), null);
+  const html = context.salesDocumentMarkup("Invoice", invoice, context.savedInvoiceTotals(invoice), invoice.total);
+  assert.match(html, /Unavailable/);
+  assert.match(html, /\$97\.00/);
+  invoice.items = [];
+  assert.equal(context.savedInvoiceTotals(invoice), null);
+  assert.match(context.salesDocumentMarkup("Invoice", invoice, null, invoice.total), /No line item details available/);
+});
+
 test("credit note print validates and prints the current form without saving", () => {
   const context = setup();
   const elements = {};
   const element = (id) => elements[id] ||= {
-    textContent: "", addEventListener(type, handler) { this[type] = handler; }
+    textContent: "", setAttribute() {}, addEventListener(type, handler) { this[type] = handler; }
   };
   const fields = {
     ".credit-name": { value: "Service" }, ".credit-qty": { value: "1" },
@@ -195,16 +266,16 @@ test("credit note print validates and prints the current form without saving", (
   assert.equal(printed, null);
   fields[".credit-price"].value = "10";
   element("printCreditBtn").click();
-  assert.equal(printed.note.amount, 9.45);
+  assert.equal(printed.note.amount, 9);
   assert.equal(printed.totals.discount, 1);
-  assert.equal(printed.totals.tax, 0.45);
+  assert.equal(printed.totals.tax, 0.43);
   assert.equal(vm.runInContext("DB.creditNotes.length", context), count);
 });
 
 test("invoice selector links, restores cancelled choices, and unlinks without losing items", () => {
   const context = setup(), elements = {};
   const element = (id) => elements[id] ||= {
-    value: "", addEventListener(type, handler) { this[type] = handler; }
+    value: "", setAttribute() {}, addEventListener(type, handler) { this[type] = handler; }
   };
   const field = (value = "") => ({ value, addEventListener() {} });
   const form = element("creditForm");

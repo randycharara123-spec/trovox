@@ -1,6 +1,7 @@
 const PAYMENT_METHODS = [["Cash", "Cash"], ["Card", "Card"], ["Crypto", "Crypto"], ["Bank transfer", "Bank Transfer"]];
 const CRYPTO_ASSETS = [["USDT", "₮"], ["USDC", "$"], ["BTC", "₿"], ["ETH", "Ξ"]];
 const TRANSFER_RAILS = ["ACH", "Wire", "SEPA", "Local Transfer"];
+let paymentReceiptDraft = null;
 
 function paymentReceiptFields(receipt) {
   const invoice = receipt.invoiceId ? DB.invoices.find((entry) => entry.id === receipt.invoiceId) : null;
@@ -42,6 +43,7 @@ function paymentReceiptFields(receipt) {
     ["Bank account", receipt.bankAccount],
     ["Payment reference", receipt.bankReference],
     ["Settlement date", formatDate(receipt.settlementDate)],
+    ["Clearing date", formatDate(receipt.clearingDate)],
     ["Transfer status", receipt.transferStatus],
     ["Check reference", receipt.checkReference],
     ["Check number", receipt.checkNumber],
@@ -122,9 +124,13 @@ function createInvoicePayment(data) {
     const transferStatus = data.transferStatus || "Cleared";
     if (!TRANSFER_STATUSES.includes(transferStatus)) throw new Error("Choose a valid transfer status.");
     if (data.settlementDate && !isDate(data.settlementDate)) throw new Error("Enter a valid settlement date.");
+    if (transferStatus === "Cleared" && (!isDate(data.clearingDate) || data.clearingDate > now())) {
+      throw new Error("Enter the actual clearing date, not a future date.");
+    }
     const attachment = data.attachment || "";
     if (attachment && !validReceiptAttachment(attachment)) throw new Error("Invalid payment attachment.");
     Object.assign(details, { transferStatus, attachment, settlementDate: data.settlementDate || "",
+      ...(transferStatus === "Cleared" ? { clearingDate: data.clearingDate } : {}),
       transferRail: TRANSFER_RAILS.includes(data.transferRail) ? data.transferRail : "",
       bankName: optionalText(data.bankName, 100), bankAccount: optionalText(data.bankAccount, 100),
       bankReference: optionalText(data.bankReference, 100) });
@@ -167,12 +173,20 @@ function printPaymentReceipt(receipt) {
 }
 
 // Pending transfers only count once they are marked cleared.
-function updateTransferStatus(id, status) {
+function updateTransferStatus(id, status, clearingDate = "") {
   const previous = JSON.parse(JSON.stringify(DB));
   try {
     const receipt = DB.receipts.find((entry) => entry.id === id);
     if (!receipt || receipt.transferStatus !== "Pending Verification" || !["Cleared", "Failed / Returned"].includes(status)) {
       throw new Error("Receipt not found.");
+    }
+    if (status === "Cleared") {
+      const parsed = new Date(`${clearingDate}T00:00:00.000Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(clearingDate) || !Number.isFinite(parsed.getTime()) ||
+          parsed.toISOString().slice(0, 10) !== clearingDate || clearingDate > now()) {
+        throw new Error("Enter the actual clearing date, not a future date.");
+      }
+      receipt.clearingDate = clearingDate;
     }
     if (status === "Cleared" && receipt.kind === "invoicePayment") {
       const invoice = DB.invoices.find((entry) => entry.id === receipt.invoiceId);
@@ -191,6 +205,41 @@ function updateTransferStatus(id, status) {
     return false;
   }
   return true;
+}
+
+function reviewTransferClearingDate(id, clearingDate) {
+  const previous = JSON.parse(JSON.stringify(DB));
+  try {
+    const receipt = DB.receipts.find((entry) => entry.id === id);
+    const parsed = new Date(`${clearingDate}T00:00:00.000Z`);
+    if (!receipt || receipt.paymentMethod !== "Bank transfer" || !isClearedPayment(receipt) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(clearingDate) || !Number.isFinite(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== clearingDate || clearingDate > now()) {
+      throw new Error("Enter a valid clearing date for a cleared transfer.");
+    }
+    receipt.transferStatus = "Cleared";
+    receipt.clearingDate = clearingDate;
+    saveDB();
+  } catch (error) {
+    DB = previous;
+    toast(error.message, "error");
+    return false;
+  }
+  return true;
+}
+
+function askTransferClearingDate(id, review = false) {
+  const currentDate = DB.receipts.find((receipt) => receipt.id === id)?.clearingDate || "";
+  openModal("Clearing date", `<div class="field"><label for="transferClearingDate" data-i18n="Actual bank clearing date">Actual bank clearing date</label>
+    <input id="transferClearingDate" type="date" max="${now()}" value="${escapeHTML(currentDate)}" required></div>`,
+    `<button type="button" class="btn" id="confirmTransferClearing" data-i18n="Save">Save</button>
+     <button type="button" class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
+  document.getElementById("confirmTransferClearing").addEventListener("click", () => {
+    const input = document.getElementById("transferClearingDate");
+    if (!input.reportValidity()) return;
+    const saved = review ? reviewTransferClearingDate(id, input.value) : updateTransferStatus(id, "Cleared", input.value);
+    if (saved) { closeModal(); navigate("paymentreceipts"); }
+  });
 }
 
 function paymentSignatureDefault() {
@@ -250,6 +299,7 @@ function paymentMethodPanels() {
         ${field("paymentBankAccount", "Account / IBAN / Routing", `<input id="paymentBankAccount" name="bankAccount" maxlength="100" autocomplete="off" value="${escapeHTML(paymentSettings().bankAccount)}">`)}
         ${field("paymentBankReference", "Wire / transfer reference number", `<input id="paymentBankReference" name="bankReference" maxlength="100">`)}
         ${field("paymentSettlementDate", "Value / settlement date", `<input id="paymentSettlementDate" name="settlementDate" type="date" value="${now()}">`)}
+        ${field("paymentClearingDate", "Actual bank clearing date (if cleared)", `<input id="paymentClearingDate" name="clearingDate" type="date" max="${now()}">`)}
         ${field("paymentTransferStatus", "Transfer status", `<select id="paymentTransferStatus" name="transferStatus">${TRANSFER_STATUSES.map((status) => `<option value="${status}" data-i18n="${status}">${status}</option>`).join("")}</select>`)}
         ${field("paymentBankAttachment", "Transfer slip (optional)", `<input id="paymentBankAttachment" type="file" accept="image/jpeg,image/png,image/webp" capture="environment">`, "pr-full")}
       </div>
@@ -258,7 +308,7 @@ function paymentMethodPanels() {
 }
 
 function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) {
-  const element = (id) => document.getElementById(id);
+  const element = (id) => form.querySelector(`#${id}`);
   const cardNumber = element("paymentCardNumber"), expiry = element("paymentCardExpiry");
   const network = element("paymentCryptoNetwork"), address = element("paymentCryptoAddress");
   const rateField = element("paymentCryptoRate"), cryptoAmount = element("paymentCryptoAmount"), qr = element("paymentQRCode");
@@ -367,7 +417,10 @@ function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) 
 }
 
 function renderPaymentReceipts(container) {
-  const invoices = DB.invoices.filter((invoice) => invoice.status === "Sent" && invoiceBalanceCents(invoice) > 0);
+  const draftKey = `${activeDBKey}:${typeof AUTH_ACCOUNT_ID === "undefined" ? "" : AUTH_ACCOUNT_ID}`;
+  if (paymentReceiptDraft && paymentReceiptDraft.key !== draftKey) paymentReceiptDraft = null;
+  const draft = paymentReceiptDraft;
+  const availableInvoices = () => DB.invoices.filter((invoice) => invoice.status === "Sent" && invoiceBalanceCents(invoice) > 0);
   const receipts = DB.receipts.filter((receipt) => receipt.kind !== "sale" && receipt.kind !== "return").slice().reverse();
   container.innerHTML = `
     <div class="pr-screen">
@@ -379,15 +432,15 @@ function renderPaymentReceipts(container) {
             <input id="paymentReceiptNumber" name="receiptNumber" value="${escapeHTML(nextDocumentNumber("RCT", DB.receipts))}" readonly></div>
           <div class="field"><label for="paymentInvoiceSearch" data-i18n="Invoice number">Invoice number</label>
             <input id="paymentInvoice" name="invoiceId" type="hidden">
-            <input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div>
+            <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentInvoiceResults" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div>
+            <div id="paymentInvoiceResults" class="receipt-product-results" role="listbox" aria-label="Matching invoices" data-i18n-aria-label="Matching invoices" hidden></div></div>
           <div class="field"><label for="paymentCustomerSearch" data-i18n="Customer">Customer</label>
             <input id="paymentCustomerAccount" name="customerId" type="hidden">
-            <input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required>
+            <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required></div>
             <div id="paymentCustomerResults" class="receipt-product-results" role="listbox" aria-label="Search customers" data-i18n-aria-label="Search customers" hidden></div>
             <span id="paymentCustomerSearchStatus" class="muted" role="status"></span></div>
           <div class="field"><label for="invoicePaymentDate" data-i18n="Date">Date</label><input id="invoicePaymentDate" name="date" type="date" value="${now()}" required></div>
         </div>
-        <div id="paymentInvoiceResults" class="receipt-product-results" aria-label="Matching invoices" data-i18n-aria-label="Matching invoices" hidden></div>
         <label id="paymentManualChoice" class="payment-manual-choice" hidden><input id="paymentUseManual" type="checkbox"> <span data-i18n="Use this number for an unlinked account payment">Use this number for an unlinked account payment</span></label>
         <span id="paymentInvoiceSearchStatus" class="muted" role="status"></span>
         <span id="paymentAllocationStatus" class="muted" data-i18n="Without a selected invoice, this payment credits the customer account only.">Without a selected invoice, this payment credits the customer account only.</span>
@@ -424,6 +477,7 @@ function renderPaymentReceipts(container) {
         const balance = receipt.kind !== "invoicePayment" ? "—" : money(isClearedPayment(receipt) ? receipt.balanceDue : receipt.amountPayable, currency);
         return `<tr><td>${escapeHTML(receipt.number)}${isClearedPayment(receipt) ? "" : ` <span class="pr-badge pr-badge-warn" data-i18n="${escapeHTML(receipt.transferStatus)}">${escapeHTML(receipt.transferStatus)}</span>`}</td><td>${escapeHTML(formatDate(receipt.date))}</td><td>${escapeHTML(receipt.invoiceNumber || "—")}</td><td>${escapeHTML(receipt.customer)}</td><td>${money(receipt.amount, currency)}</td><td>${balance}</td><td><div class="receipt-actions">
           ${receipt.transferStatus === "Pending Verification" ? [["Cleared", "Mark cleared"], ["Failed / Returned", "Mark failed"]].map(([status, label]) => `<button type="button" class="btn btn-secondary btn-sm" data-transfer-status="${status}" data-transfer-id="${escapeHTML(receipt.id)}" data-i18n="${label}">${label}</button>`).join("") : ""}
+          ${receipt.paymentMethod === "Bank transfer" && isClearedPayment(receipt) ? `<button type="button" class="btn btn-secondary btn-sm" data-review-clearing="${escapeHTML(receipt.id)}" data-i18n="Review clearing date">Review clearing date</button>` : ""}
           <button type="button" class="btn btn-secondary btn-sm" data-print-payment="${escapeHTML(receipt.id)}" data-i18n="Print / Save as PDF">Print / Save as PDF</button>
           ${receipt.attachment && validReceiptAttachment(receipt.attachment) ? `<a class="btn btn-secondary btn-sm" href="${escapeHTML(receipt.attachment)}" download="receipt-attachment" data-i18n="Download attachment">Download attachment</a>` : ""}
           <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(text)}" data-i18n="WhatsApp">WhatsApp</a>
@@ -432,6 +486,12 @@ function renderPaymentReceipts(container) {
     </section></div><div id="paymentReceiptPrint" class="payment-receipt-print"></div>`;
 
   bindSectionSearch(document.getElementById("paymentHistorySearch"), container.querySelectorAll?.("#paymentHistoryTable tbody tr") || [], document.getElementById("paymentHistoryNoMatches"));
+  bindPaymentReceiptHistory(container);
+  if (draft) {
+    document.getElementById("invoicePaymentForm").replaceWith(draft.form);
+    draft.refresh();
+    return;
+  }
   const form = document.getElementById("invoicePaymentForm");
   const select = document.getElementById("paymentInvoice");
   const search = document.getElementById("paymentInvoiceSearch");
@@ -448,6 +508,8 @@ function renderPaymentReceipts(container) {
   let activeCustomerIndex = -1;
   let displayedCustomers = [];
   let restoringCustomerFocus = false;
+  let activeInvoiceIndex = -1;
+  let displayedInvoices = [];
   const methodInputs = setupPaymentMethodInputs(form, () => Number(amount.value),
     () => DB.invoices.find((entry) => entry.id === select.value)?.currency || "USD",
     (value) => { method = value; update(); });
@@ -481,18 +543,28 @@ function renderPaymentReceipts(container) {
     document.getElementById("paymentCustomerSearchStatus").textContent = "";
     closeCustomerResults();
   };
+  const closeInvoiceResults = () => {
+    results.hidden = true;
+    search.setAttribute("aria-expanded", "false");
+    search.removeAttribute("aria-activedescendant");
+    activeInvoiceIndex = -1;
+  };
   const refreshInvoices = () => {
     const term = search.value.trim().toLowerCase();
-    const matching = term ? invoices.filter((invoice) =>
+    const matching = term ? availableInvoices().filter((invoice) =>
       [invoice.number, invoice.customer].some((value) => value.toLowerCase().includes(term))) : [];
     const exact = matching.find((invoice) => invoice.number.trim().toLowerCase() === term);
-    if (exact) { chooseInvoice(exact); return; }
+    if (exact && matching.length === 1) { chooseInvoice(exact); return; }
     select.value = "";
     useManual.checked = false;
     manualChoice.hidden = !matching.length;
-    results.innerHTML = matching.map((invoice) =>
-      `<button type="button" data-invoice-result="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</button>`).join("");
+    displayedInvoices = matching;
+    results.innerHTML = matching.map((invoice, index) =>
+      `<button type="button" role="option" id="paymentInvoiceOption${index}" aria-selected="false" tabindex="-1" data-invoice-result="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</button>`).join("");
     results.hidden = !matching.length;
+    search.setAttribute("aria-expanded", String(!results.hidden));
+    search.removeAttribute("aria-activedescendant");
+    activeInvoiceIndex = -1;
     const unavailable = term && DB.invoices.some((invoice) => invoice.number.trim().toLowerCase() === term);
     document.getElementById("paymentInvoiceSearchStatus").textContent = unavailable
       ? uiTranslate("Invoice is not available for payment.") : term && !matching.length ? uiTranslate("Not found") : "";
@@ -530,7 +602,7 @@ function renderPaymentReceipts(container) {
   const chooseInvoice = (invoice) => {
     search.value = invoice.number;
     select.value = invoice.id;
-    results.hidden = true;
+    closeInvoiceResults();
     results.innerHTML = "";
     manualChoice.hidden = true;
     useManual.checked = false;
@@ -545,29 +617,56 @@ function renderPaymentReceipts(container) {
   search.addEventListener("input", () => {
     refreshInvoices();
   });
+  search.addEventListener("focus", () => {
+    if (!select.value && search.value.trim()) refreshInvoices();
+  });
+  search.addEventListener("click", () => {
+    if (results.hidden && !select.value && search.value.trim()) refreshInvoices();
+  });
+  results.addEventListener("mousedown", (event) => event.preventDefault());
   results.addEventListener("click", (event) => {
     const button = event.target.closest("[data-invoice-result]");
-    const invoice = button && invoices.find((entry) => entry.id === button.dataset.invoiceResult);
+    const invoice = button && availableInvoices().find((entry) => entry.id === button.dataset.invoiceResult);
     if (invoice) { chooseInvoice(invoice); search.focus(); }
+    else if (button) refreshInvoices();
   });
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !results.hidden) { results.hidden = true; event.preventDefault(); }
-    if (event.key === "ArrowDown" && !results.hidden) { results.querySelector("button")?.focus(); event.preventDefault(); }
-    if (event.key === "Enter" && !results.hidden) event.preventDefault();
+    if (event.key === "Escape" && !results.hidden) {
+      closeInvoiceResults(); event.preventDefault(); event.stopPropagation();
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !results.hidden) {
+      event.preventDefault();
+      const options = results.querySelectorAll('[role="option"]');
+      if (!options.length) return;
+      activeInvoiceIndex = event.key === "ArrowDown"
+        ? (activeInvoiceIndex + 1) % options.length
+        : (activeInvoiceIndex <= 0 ? options.length - 1 : activeInvoiceIndex - 1);
+      options.forEach((option, index) => option.setAttribute("aria-selected", String(index === activeInvoiceIndex)));
+      const active = options[activeInvoiceIndex];
+      search.setAttribute("aria-activedescendant", active.id);
+      active.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter" && !results.hidden && !event.isComposing && event.keyCode !== 229 &&
+      !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      const candidate = displayedInvoices[activeInvoiceIndex >= 0 ? activeInvoiceIndex : displayedInvoices.length === 1 ? 0 : -1];
+      const invoice = candidate && availableInvoices().find((entry) => entry.id === candidate.id);
+      if (invoice) chooseInvoice(invoice);
+      else if (candidate) refreshInvoices();
+    }
   });
+  search.addEventListener("blur", closeInvoiceResults);
   customerSearch.addEventListener("input", () => {
     customerSelect.value = "";
     customerSearch.setCustomValidity(uiTranslate("Select customer"));
     refreshCustomers();
-    const invoice = invoices.find((entry) => entry.id === select.value);
+    const invoice = availableInvoices().find((entry) => entry.id === select.value);
     if (invoice && !sameCustomer(DB.customers.find((entry) => entry.id === customerSelect.value), invoice)) select.value = "";
     update();
   });
   const chooseCustomer = (customer) => {
     setCustomer(customer);
-    const invoice = invoices.find((entry) => entry.id === select.value);
+    const invoice = availableInvoices().find((entry) => entry.id === select.value);
     if (invoice && !sameCustomer(customer, invoice)) select.value = "";
-    const exact = invoices.find((entry) => entry.number.trim().toLowerCase() === search.value.trim().toLowerCase());
+    const exact = availableInvoices().find((entry) => entry.number.trim().toLowerCase() === search.value.trim().toLowerCase());
     if (exact && sameCustomer(customer, exact)) chooseInvoice(exact);
     else update();
   };
@@ -619,7 +718,10 @@ function renderPaymentReceipts(container) {
     closeCustomerResults();
   });
   amount.addEventListener("input", update);
-  document.getElementById("paymentCancel").addEventListener("click", () => navigate("paymentreceipts"));
+  document.getElementById("paymentCancel").addEventListener("click", () => {
+    paymentReceiptDraft = null;
+    navigate("paymentreceipts");
+  });
   let saving = false;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -635,7 +737,13 @@ function renderPaymentReceipts(container) {
     saving = true;
     if (file) {
       form.inert = true;
-      readPaymentAttachment(file).then((attachment) => savePayment({ ...data, attachment }, shouldPrint))
+      readPaymentAttachment(file).then((attachment) => {
+        if (document.getElementById("invoicePaymentForm") !== form || paymentReceiptDraft?.key !== draftKey) {
+          toast("Receipt was not saved. Return to the form and save again.", "error");
+          return;
+        }
+        savePayment({ ...data, attachment }, shouldPrint);
+      })
         .catch((error) => toast(`Receipt could not be saved: ${error.message}`, "error"))
         .finally(() => { saving = false; form.inert = false; });
     } else {
@@ -661,6 +769,7 @@ function renderPaymentReceipts(container) {
       toast(`Receipt could not be saved: ${error.message}`, "error");
       return;
     }
+    paymentReceiptDraft = null;
     if (shouldPrint) {
       try { printPaymentReceipt(receipt); }
       catch (error) {
@@ -673,9 +782,28 @@ function renderPaymentReceipts(container) {
     navigate("paymentreceipts");
     toast("Receipt saved", "success");
   }
+  paymentReceiptDraft = {
+    key: draftKey,
+    form,
+    refresh() {
+      const customer = DB.customers.find((entry) => entry.id === customerSelect.value);
+      const invoice = availableInvoices().find((entry) => entry.id === select.value);
+      if (select.value && (!invoice || !sameCustomer(customer, invoice) ||
+          invoice.number.trim().toLowerCase() !== search.value.trim().toLowerCase())) select.value = "";
+      customerSearch.setCustomValidity(customer ? "" : uiTranslate("Select customer"));
+      closeInvoiceResults();
+      closeCustomerResults();
+      update();
+    }
+  };
+}
+
+function bindPaymentReceiptHistory(container) {
   container.querySelectorAll("[data-transfer-status]").forEach((button) => button.addEventListener("click", () => {
-    if (updateTransferStatus(button.dataset.transferId, button.dataset.transferStatus)) navigate("paymentreceipts");
+    if (button.dataset.transferStatus === "Cleared") askTransferClearingDate(button.dataset.transferId);
+    else if (updateTransferStatus(button.dataset.transferId, button.dataset.transferStatus)) navigate("paymentreceipts");
   }));
+  container.querySelectorAll("[data-review-clearing]").forEach((button) => button.addEventListener("click", () => askTransferClearingDate(button.dataset.reviewClearing, true)));
   container.querySelectorAll("[data-print-payment]").forEach((button) => button.addEventListener("click", () => {
     const receipt = DB.receipts.find((entry) => entry.kind !== "sale" && entry.kind !== "return" && entry.id === button.dataset.printPayment);
     if (!receipt) { toast("Receipt not found.", "error"); return; }

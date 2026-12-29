@@ -71,6 +71,45 @@ test("dark navigation and dashboard share the gradient without changing light mo
   assert.match(css, /\.logo\s*\{[^}]*background:\s*#fff/);
 });
 
+test("light borders match dark border contrast and dashboard gradient styling", () => {
+  const css = read("css/style.css");
+  const light = css.match(/:root\s*\{([^}]*)\}/s)[1];
+  const dark = css.match(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/s)[1];
+  const token = (block, name) => block.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6}|#fff)`, "i"))[1];
+  const luminance = (hex) => {
+    if (hex === "#fff") hex = "#ffffff";
+    return [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255)
+      .map((value) => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+      .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+  };
+  const contrast = (a, b) => {
+    const [low, high] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (high + .05) / (low + .05);
+  };
+  for (const name of ["border", "border-strong"]) {
+    assert.ok(Math.abs(contrast(token(light, name), token(light, "panel")) -
+      contrast(token(dark, name), token(dark, "panel"))) < .02, name);
+  }
+  const stops = (block, name) => [...block.match(new RegExp(`--${name}:\\s*linear-gradient\\(([^;]+)`))[1]
+    .matchAll(/#[0-9a-f]{6}/gi)].map(([hex]) => hex);
+  const darkSurfaces = stops(dark, "navy-blue-purple");
+  const darkEdge = stops(css.match(/:root\[data-theme="dark"\] #content:has\(> \.welcome-banner\)\s*\{([^}]*)\}/s)[1], "dashboard-edge");
+  const lightEdge = stops(css.match(/:root:not\(\[data-theme="dark"\]\) #content:has\(> \.welcome-banner\)\s*\{([^}]*)\}/s)[1], "dashboard-edge");
+  darkEdge.forEach((color, index) => assert.ok(
+    Math.abs(contrast(color, darkSurfaces[index]) - contrast(lightEdge[index], token(light, "panel"))) < .02,
+    `dashboard gradient stop ${index}`));
+  assert.match(css, /linear-gradient\(var\(--panel\), var\(--panel\)\) padding-box, var\(--dashboard-edge\) border-box/);
+  assert.match(css, /:root:not\(\[data-theme="dark"\]\).*\.dashboard-card:focus-visible\s*\{[^}]*outline:/);
+});
+
+test("table outlines and header contrast use shared theme tokens", () => {
+  const css = read("css/style.css");
+  assert.match(css, /\.table-wrap\s*\{[^}]*border:\s*1px solid var\(--border\)[^}]*border-radius:\s*8px/);
+  assert.match(css, /\.table-wrap thead th\s*\{[^}]*background:\s*var\(--bg-soft\)[^}]*border-bottom-color:\s*var\(--border-strong\)/);
+  assert.match(css, /\.panel-header\s*\{[^}]*border-bottom:\s*1px solid var\(--border-strong\)/);
+  assert.match(css, /\.modal-header\s*\{[^}]*border-bottom-color:\s*var\(--border-strong\)/);
+});
+
 function setupTheme(initial, unavailable = false) {
   const saved = new Map(initial ? [["trovox-theme", initial]] : []);
   const events = {}, windowEvents = {}, messages = [];

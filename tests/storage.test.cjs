@@ -485,9 +485,48 @@ test("end of day summary totals categories and expected cash", () => {
   const validated = context.validateDB(db);
   const summary = context.summarizeDay(validated, d);
   assert.equal(summary.categories.find((c) => c.key === "Sale Credit").total, 50);
-  assert.equal(summary.expectedCash, 96 - 10 - 30 + 4);
+  assert.equal(summary.categories.find((c) => c.key === "Paid invoice (payment unknown)").total, 96);
+  assert.equal(summary.expectedCash, -10 - 30 + 4);
   assert.equal(context.eodDiscrepancy(60.1, 60), 0.1);
   assert.throws(() => context.validateDB({ ...db, transactions: [{ id: "x", date: d, type: "Bogus", amount: 1 }] }), /transaction type/);
+});
+
+test("financial and End of Day totals keep currencies separate and exclude uncurrenced costs", () => {
+  const context = createContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/endofday.js"), "utf8"), context);
+  const db = context.sampleDB();
+  const date = db.invoices[0].date;
+  db.invoices[0].items[0].costCurrency = "USD";
+  db.invoices.push({ id: "eur", number: "EUR-1", customer: "Green Market", date,
+    status: "Paid", total: 40, currency: "EUR",
+    items: [{ name: "Rice 5kg", qty: 1, price: 40, cost: 8 }] });
+  const normalized = context.validateDB(db);
+  assert.equal(context.getFinancialSummary(() => true, normalized, "USD").costOfGoods, 72);
+  assert.equal(context.getFinancialSummary(() => true, normalized, "EUR").costOfGoods, 0);
+  assert.equal(context.getFinancialSummary(() => true, normalized, "EUR").profit, 40);
+  assert.equal(context.summarizeDay(normalized, date, "EUR").profitUnavailable, true);
+  assert.equal(context.summarizeDay(normalized, date, "USD").categories.find((c) => c.key === "Paid invoice (payment unknown)").total, 96);
+  assert.equal(context.summarizeDay(normalized, date, "EUR").categories.find((c) => c.key === "Paid invoice (payment unknown)").total, 40);
+  normalized.invoices[1].items[0].costCurrency = "EUR";
+  assert.equal(context.getFinancialSummary(() => true, normalized, "EUR").costOfGoods, 8);
+  assert.equal(context.getFinancialSummary(() => true, normalized, "EUR").profit, 32);
+  assert.equal(context.summarizeDay(normalized, date, "EUR").profitUnavailable, undefined);
+  context.testDB = normalized;
+  vm.runInContext(`DB = testDB; saveDailyReport(summarizeDay(DB, DB.invoices[0].date, "USD"), 0);
+    saveDailyReport(summarizeDay(DB, DB.invoices[0].date, "EUR"), 0);`, context);
+  assert.equal(vm.runInContext("DB.dailyReports.length", context), 2);
+  assert.equal(context.validateDB(JSON.parse(vm.runInContext("JSON.stringify(DB)", context))).dailyReports.length, 2);
+});
+
+test("legacy uncurrenced costs remain excluded when a product is assigned a currency", () => {
+  const context = createContext();
+  const db = context.sampleDB();
+  delete db.invoices[0].items[0].costCurrency;
+  const normalized = context.validateDB(db);
+  assert.equal(normalized.products[0].costCurrency, "USD");
+  assert.equal(normalized.invoices[0].items[0].costCurrency, undefined);
+  assert.equal(context.getFinancialSummary(() => true, normalized).costOfGoods, 0);
+  assert.equal(context.getFinancialSummary(() => true, normalized).incompleteCosts, true);
 });
 
 test("daily reports persist snapshots, replace by date, and survive backup validation", () => {
@@ -499,17 +538,17 @@ test("daily reports persist snapshots, replace by date, and survive backup valid
     saveDailyReport(summarizeDay(DB, DB.invoices[0].date), 90);`, context);
   const saved = JSON.parse(stored);
   const report = saved.dailyReports[0];
-  assert.equal(report.expectedCash, 96);
+  assert.equal(report.expectedCash, 0);
   assert.equal(report.countedCash, 90);
-  assert.equal(context.eodDiscrepancy(report.countedCash, report.expectedCash), -6);
+  assert.equal(context.eodDiscrepancy(report.countedCash, report.expectedCash), 90);
   assert.deepEqual(JSON.parse(JSON.stringify(context.validateDB(saved).dailyReports)), saved.dailyReports);
 
   vm.runInContext(`DB.invoices[0].total = 80;
     DB.invoices[0].items[0].price = 20;`, context);
-  assert.equal(vm.runInContext("DB.dailyReports[0].expectedCash", context), 96);
+  assert.equal(vm.runInContext("DB.dailyReports[0].categories.find(c => c.key === 'Paid invoice (payment unknown)').total", context), 96);
   vm.runInContext(`saveDailyReport(summarizeDay(DB, DB.invoices[0].date), null)`, context);
   assert.equal(JSON.parse(stored).dailyReports.length, 1);
-  assert.equal(JSON.parse(stored).dailyReports[0].expectedCash, 80);
+  assert.equal(JSON.parse(stored).dailyReports[0].categories.find((c) => c.key === "Paid invoice (payment unknown)").total, 80);
   assert.equal(JSON.parse(stored).dailyReports[0].countedCash, null);
   const legacy = { ...saved };
   delete legacy.dailyReports;
@@ -580,6 +619,25 @@ test("invoice summary applies discount before tax, rounding amounts to cents", (
   assert.deepEqual(JSON.parse(JSON.stringify(context.invoiceTotals([{ price: 0.05, qty: 1 }], 10, 10))), {
     itemsTotal: 0.05, discount: 0.01, tax: 0, total: 0.04
   });
+});
+
+test("inclusive invoice totals retain the gross price and validate their stored tax", () => {
+  const context = createContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/invoices.js"), "utf8"), context);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.invoiceTotals([{ price: 111, qty: 1 }], 0, 11, true))),
+    { itemsTotal: 111, discount: 0, tax: 11, total: 111 });
+  assert.deepEqual(JSON.parse(JSON.stringify(context.invoiceTotals([{ price: 111, qty: 1 }], 10, 11, true))),
+    { itemsTotal: 111, discount: 11.1, tax: 9.9, total: 99.9 });
+  assert.equal(context.invoiceTotals([{ price: 111, qty: 1 }], 0, 11).total, 123.21);
+  const db = context.sampleDB();
+  Object.assign(db.invoices[0], { taxInclusive: true, taxRate: 11, discountRate: 0, taxAmount: 11, total: 111 });
+  db.invoices[0].items[0].price = 111;
+  db.invoices[0].items[0].qty = 1;
+  const restored = context.validateDB(JSON.parse(JSON.stringify(db)));
+  assert.equal(restored.invoices[0].taxInclusive, true);
+  assert.equal(context.getFinancialSummary(() => true, restored).sales, 100);
+  db.invoices[0].taxAmount = 10;
+  assert.throws(() => context.validateDB(db), /inclusive invoice/);
 });
 
 test("invoice details survive validation, old invoices remain readable, and tax is excluded from sales", () => {
@@ -688,7 +746,7 @@ test("monthly performance applies existing financial rules and archives fixed, r
   const db = context.sampleDB();
   db.invoices = [
     { id: "p", number: "P", customer: "A", date: "2020-01-05", status: "Paid", total: 110, taxAmount: 10,
-      items: [{ name: "Rice 5kg", qty: 2, price: 50, cost: 20 }] },
+      items: [{ name: "Rice 5kg", qty: 2, price: 50, cost: 20, costCurrency: "USD" }] },
     { id: "s", number: "S", customer: "A", date: "2020-01-06", status: "Sent", total: 80, items: [] },
     { id: "q", number: "Q", customer: "A", date: "2021-01-01", status: "Paid", total: 500, items: [] }
   ];

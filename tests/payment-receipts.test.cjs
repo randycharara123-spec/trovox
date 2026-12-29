@@ -12,6 +12,7 @@ function setup() {
     setAttribute(name, value) { this.attrs[name] = value; },
     removeAttribute(name) { delete this.attrs[name]; },
     setCustomValidity(value) { this.validationMessage = value; },
+    replaceWith(value) { elements[id] = value; },
     select() {},
     reportValidity() { return true; }
   };
@@ -50,9 +51,10 @@ function setup() {
   const invoiceId = vm.runInContext("DB.invoices[0].id", context);
   const customerId = vm.runInContext("DB.customers[0].id", context);
   const form = element("invoicePaymentForm");
+  form.querySelector = (selector) => element(selector.slice(1));
   form.data = {
     receiptNumber: "RCT-1001", invoiceId, invoiceNumber: "INV-1001", customerId, date: "2026-03-02", amount: "20.00", paymentMethod: "Cash",
-    bankName: "Example Bank", bankAccount: "123", bankReference: "Transfer 1", signature: " Jane "
+    bankName: "Example Bank", bankAccount: "123", bankReference: "Transfer 1", clearingDate: "2026-03-03", signature: " Jane "
   };
   context.renderPaymentReceipts(container);
   element("paymentManualChoice").hidden = true;
@@ -75,6 +77,10 @@ test("receipt form has the metadata, method tabs, four panels and footer without
     'id="paymentReceiptPrint"'].map((part) => html.indexOf(part));
   assert.ok(flow.every((index) => index >= 0));
   assert.deepEqual(flow, [...flow].sort((a, b) => a - b));
+  for (const id of ["paymentInvoiceSearch", "paymentCustomerSearch"]) {
+    assert.match(html, new RegExp(`<div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="${id}"`));
+  }
+  assert.match(html, /id="paymentInvoiceSearch"[^>]*role="combobox"[^>]*aria-controls="paymentInvoiceResults"[^>]*><\/div>\s*<div id="paymentInvoiceResults"[^>]*role="listbox"/);
   assert.deepEqual([...html.matchAll(/name="paymentMethod" value="([^"]+)"/g)].map((match) => match[1]),
     ["Cash", "Card", "Crypto", "Bank transfer"]);
   assert.doesNotMatch(html, /paymentDrawerReference|name="drawerReference"/);
@@ -241,6 +247,116 @@ test("invoice search filters by number or customer and clears stale selections",
   search.input();
   assert.match(f.element("paymentInvoiceResults").innerHTML, /INV-1001/);
   assert.doesNotMatch(f.element("paymentInvoiceResults").innerHTML, /INV-2000/);
+});
+
+test("unfinished receipt survives rerender and invalidates an invoice no longer payable", () => {
+  const f = setup();
+  const search = f.element("paymentInvoiceSearch");
+  search.value = "INV-1001";
+  search.input();
+  f.element("invoicePaymentAmount").value = "20";
+  f.element("paymentNotes").value = "Keep these notes";
+  const attachment = { name: "transfer.png" };
+  f.element("paymentBankAttachment").files = [attachment];
+  f.context.renderPaymentReceipts(f.container);
+  assert.equal(f.element("invoicePaymentForm"), f.form);
+  assert.equal(search.value, "INV-1001");
+  assert.equal(f.element("paymentInvoice").value, f.invoiceId);
+  assert.equal(f.element("invoicePaymentAmount").value, "20");
+  assert.equal(f.element("paymentNotes").value, "Keep these notes");
+  assert.equal(f.element("paymentBankAttachment").files[0], attachment);
+
+  vm.runInContext('DB.invoices[0].status = "Paid"', f.context);
+  f.context.renderPaymentReceipts(f.container);
+  assert.equal(f.element("paymentInvoice").value, "");
+  assert.equal(search.value, "INV-1001");
+  assert.equal(f.element("paymentNotes").value, "Keep these notes");
+  assert.match(f.element("paymentAllocationStatus").textContent, /matching unpaid invoice/);
+});
+
+test("cancelling or successfully saving discards the receipt draft", () => {
+  for (const action of ["cancel", "save"]) {
+    const f = setup();
+    if (action === "cancel") f.element("paymentCancel").click();
+    else f.submit();
+    assert.equal(vm.runInContext("paymentReceiptDraft", f.context), null);
+  }
+});
+
+test("navigating away while an attachment is read keeps the draft without saving", async () => {
+  const f = setup();
+  let reader;
+  f.context.FileReader = class {
+    constructor() { reader = this; }
+    readAsDataURL() {}
+  };
+  f.form.data.paymentMethod = "Bank transfer";
+  f.element("paymentBankAttachment").files = [{ type: "image/png", size: 3 }];
+  f.submit("print");
+  const getElement = f.context.document.getElementById;
+  f.context.document.getElementById = (id) => id === "invoicePaymentForm" ? null : getElement(id);
+  reader.result = "data:image/png;base64,YWJj";
+  reader.onload();
+  await new Promise(setImmediate);
+  assert.equal(f.saved, undefined);
+  assert.equal(f.form.inert, false);
+  assert.match(f.messages.at(-1), /not saved/);
+  f.context.document.getElementById = getElement;
+  f.context.renderPaymentReceipts(f.container);
+  assert.equal(f.element("invoicePaymentForm"), f.form);
+  assert.equal(f.element("paymentBankAttachment").files.length, 1);
+});
+
+test("invoice search displays live, selectable matches including exact-number prefixes", () => {
+  const f = setup();
+  vm.runInContext(`DB.invoices.push(
+    { ...DB.invoices[0], id: "longer", number: "INV-1001-EXT", customer: "City Corner" },
+    { ...DB.invoices[0], id: "draft", number: "INV-1001-DRAFT", status: "Draft" });`, f.context);
+  const search = f.element("paymentInvoiceSearch");
+  const results = f.element("paymentInvoiceResults");
+  search.value = "inv-1001";
+  search.input();
+  assert.equal(f.element("paymentInvoice").value, "");
+  assert.equal(results.hidden, false);
+  assert.equal(search.attrs["aria-expanded"], "true");
+  assert.match(results.innerHTML, /INV-1001 — Green Market/);
+  assert.match(results.innerHTML, /INV-1001-EXT — City Corner/);
+  assert.doesNotMatch(results.innerHTML, /DRAFT/);
+
+  const options = [0, 1].map((index) => ({
+    id: `paymentInvoiceOption${index}`, attrs: {},
+    setAttribute(name, value) { this.attrs[name] = value; }, scrollIntoView() {}
+  }));
+  results.querySelectorAll = () => options;
+  const key = (name) => ({ key: name, preventDefault() {}, stopPropagation() {} });
+  search.keydown(key("ArrowDown"));
+  search.keydown(key("ArrowDown"));
+  assert.equal(search.attrs["aria-activedescendant"], "paymentInvoiceOption1");
+  search.keydown(key("Enter"));
+  assert.equal(f.element("paymentInvoice").value, "longer");
+  assert.equal(f.element("paymentCustomerAccount").value, vm.runInContext("DB.customers[1].id", f.context));
+  assert.equal(search.value, "INV-1001-EXT");
+  assert.equal(results.hidden, true);
+  assert.equal(search.attrs["aria-expanded"], "false");
+  Object.assign(f.form.data, {
+    invoiceId: f.element("paymentInvoice").value,
+    invoiceNumber: search.value,
+    customerId: f.element("paymentCustomerAccount").value
+  });
+  f.submit();
+  assert.equal(f.saved.receipts[0].invoiceId, "longer");
+  assert.equal(f.saved.receipts[0].customer, "City Corner");
+
+  search.value = "late";
+  search.input();
+  assert.equal(results.hidden, true);
+  vm.runInContext(`DB.invoices.push({ ...DB.invoices[0], id: "late", number: "LATE-1" });`, f.context);
+  search.input();
+  assert.match(results.innerHTML, /LATE-1/);
+  vm.runInContext('DB.invoices.find((invoice) => invoice.id === "late").status = "Paid";', f.context);
+  results.click({ target: { closest() { return { dataset: { invoiceResult: "late" } }; } } });
+  assert.equal(f.element("paymentInvoice").value, "");
+  assert.equal(results.hidden, true);
 });
 
 test("choosing an invoice result synchronizes the customer and editing the customer clears the link", () => {
@@ -475,12 +591,56 @@ for (const [outcome, balance, status] of [["Cleared", 0, "Paid"], ["Failed / Ret
     assert.equal(f.context.summarizeDay(f.saved, "2026-03-02").categories.find((c) => c.key === "Invoice payment (non-cash)").total, 0);
     assert.match(f.context.formatPaymentReceipt(f.saved.receipts[0]), /Settlement status: Not settled/);
     assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].transferStatus, "Pending Verification");
-    assert.equal(f.context.updateTransferStatus(f.saved.receipts[0].id, outcome), true);
+    assert.equal(f.context.updateTransferStatus(f.saved.receipts[0].id, outcome, "2026-03-05"), true);
     assert.equal(f.context.invoiceBalanceCents(invoice()), balance);
     assert.equal(invoice().status, status);
     f.context.validateDB(JSON.parse(JSON.stringify(f.saved)));
   });
 }
+
+test("cleared bank transfers use the verified clearing date and legacy dates require review", () => {
+  const f = setup();
+  Object.assign(f.form.data, { paymentMethod: "Bank transfer", transferStatus: "Pending Verification" });
+  f.submit();
+  const id = f.saved.receipts[0].id;
+  assert.equal(f.context.updateTransferStatus(id, "Cleared", ""), false);
+  assert.equal(f.context.updateTransferStatus(id, "Cleared", "2026-02-30"), false);
+  assert.equal(f.context.updateTransferStatus(id, "Cleared", "2026-03-05"), true);
+  const total = (date) => f.context.summarizeDay(f.saved, date).categories.find((c) => c.key === "Invoice payment (non-cash)").total;
+  assert.equal(total("2026-03-02"), 0);
+  assert.equal(total("2026-03-05"), 20);
+  assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].clearingDate, "2026-03-05");
+  vm.runInContext('delete DB.receipts[0].clearingDate; saveDB()', f.context);
+  assert.equal(total("2026-03-02"), 0);
+  assert.equal(total("2026-03-05"), 0);
+  assert.equal(f.context.reviewTransferClearingDate(id, "2026-03-06"), true);
+  assert.equal(total("2026-03-06"), 20);
+  assert.equal(f.context.reviewTransferClearingDate(id, "2026-03-07"), true);
+  assert.equal(total("2026-03-06"), 0);
+  assert.equal(total("2026-03-07"), 20);
+});
+
+test("a transfer initially recorded as cleared requires an actual clearing date", () => {
+  const f = setup();
+  Object.assign(f.form.data, { paymentMethod: "Bank transfer", clearingDate: "" });
+  f.submit();
+  assert.equal(f.saved, undefined);
+  assert.match(f.messages.at(-1), /clearing date/i);
+  f.form.data.clearingDate = "2026-03-04";
+  f.submit();
+  assert.equal(f.saved.receipts[0].clearingDate, "2026-03-04");
+  assert.equal(f.context.summarizeDay(f.saved, "2026-03-04").categories.find((c) => c.key === "Invoice payment (non-cash)").total, 20);
+});
+
+test("legacy account bank transfers retain a reviewed clearing date", () => {
+  const f = setup();
+  vm.runInContext(`DB.receipts.push({id:"old-bank", number:"RCT-OLD", date:"2026-03-01",
+    customer:"Green Market", amount:15, paymentMethod:"Bank transfer", signature:"Jane"}); saveDB();`, f.context);
+  assert.equal(f.context.summarizeDay(f.saved, "2026-03-01").categories.find((c) => c.key === "Account payment (non-cash)").total, 0);
+  assert.equal(f.context.reviewTransferClearingDate("old-bank", "2026-03-04"), true);
+  assert.equal(f.context.summarizeDay(f.saved, "2026-03-04").categories.find((c) => c.key === "Account payment (non-cash)").total, 15);
+  assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].clearingDate, "2026-03-04");
+});
 
 test("crypto network is required for new payments but older receipts remain valid", () => {
   const f = setup();

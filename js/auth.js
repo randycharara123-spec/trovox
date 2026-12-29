@@ -28,7 +28,7 @@ function isWarehouseKeeper() {
 const ROLE_LABELS = { admin: "Administrator", cashier: "Cashier", warehouse: "Warehouse Keeper" };
 // The first tab is the role's landing page. Administrators are unrestricted.
 const ROLE_TABS = {
-  cashier: ["receipt", "invoices", "paymentreceipts", "accounts", "profile"],
+  cashier: ["receipt", "accounts"],
   warehouse: ["warehouse", "products", "profile"]
 };
 function allowedTabs() {

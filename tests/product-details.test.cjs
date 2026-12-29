@@ -131,8 +131,9 @@ test("product prices and pack details save while legacy fields remain intact", (
   assert.equal(saved.products.at(-1).priceA, 2.75);
   assert.equal(saved.products.at(-1).priceB, null);
   assert.equal(saved.products.at(-1).cost, 0.88);
-  assert.match(context.productRows("Test"), /\$0\.88/);
+  assert.match(context.productRows("Test"), /0\.88 \(currency not set\)/);
   const legacy = vm.runInContext("DB.products[0]", context);
+  vm.runInContext('DB.customers[0].customerType = "Supplier"', context);
   legacy.description = "Legacy description";
   legacy.priceTiers = [{ name: "Legacy tier", price: 3 }];
   legacy.packType = "Legacy box";
@@ -154,6 +155,11 @@ test("product prices and pack details save while legacy fields remain intact", (
   assert.equal(saved.products[0].retailPrice, 27);
   assert.equal(saved.products[0].supplier, "Green Market");
   assert.equal(saved.products[0].customerId, "");
+  assert.equal(saved.products[0].supplierAccountId, saved.customers[0].id);
+  form.data.supplier = "Another supplier";
+  saveButton.click();
+  assert.equal(saved.products[0].supplier, "Another supplier");
+  assert.equal(saved.products[0].supplierAccountId, undefined);
 });
 
 test("barcode lookup offers exact matches without replacing the form until confirmed", () => {

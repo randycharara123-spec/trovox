@@ -7,6 +7,8 @@ const vm = require("node:vm");
 function createContext() {
   const context = vm.createContext({
     console, document: { addEventListener() {} },
+    confirm: () => true,
+    uiTranslate: (key, values = {}) => key.replace("{{name}}", values.name || ""),
     localStorage: { getItem() { return null; }, setItem() {} }
   });
   for (const file of ["storage.js", "accounts.js", "invoices.js"]) {
@@ -102,6 +104,16 @@ test("customer row context menu opens the requested action for the selected cust
   open();
   documentHandlers.click({ target: { closest() { return null; } } });
   assert.equal(menu.hidden, true);
+  context.allowedTabs = () => ["receipt", "accounts"];
+  context.renderAccounts(container);
+  assert.match(container.innerHTML, /data-customer-action="statement"/);
+  assert.doesNotMatch(container.innerHTML, /data-customer-action="(?:invoice|return|receipt)"/);
+  const previousCalls = calls.length;
+  for (const action of ["invoice", "return", "receipt"]) {
+    open();
+    select(action);
+  }
+  assert.equal(calls.length, previousCalls);
 });
 
 test("customer credit settings survive backups and old records remain unconfigured", () => {
@@ -131,7 +143,7 @@ test("customer credit settings survive backups and old records remain unconfigur
 test("customer form saves and edits contact, credit and business details", () => {
   const context = createContext();
   context.setupCustomerBusinessScan = () => {};
-  let modalBody;
+  let modalBody, modalFooter;
   let persisted;
   const add = { addEventListener(type, handler) { this[type] = handler; } };
   const save = { addEventListener(type, handler) { this[type] = handler; } };
@@ -139,14 +151,14 @@ test("customer form saves and edits contact, credit and business details", () =>
   const nameInput = { value: "", addEventListener(type, handler) { this[type] = handler; } };
   const results = { addEventListener(type, handler) { this[type] = handler; } };
   const form = {
-    data: { name: " New Customer ", phone: " 555-1234 ", location: " Downtown ", email: " new@example.com ", customerType: "Wholesale", creditLimit: "125.50", commercialBroadcast: " CB-123 ", financialNumber: " FIN-42 " },
+    data: { name: " New Customer ", phone: " 555-1234 ", location: " Downtown ", email: " new@example.com ", customerType: "Supplier", creditLimit: "125.50", commercialBroadcast: " CB-123 ", financialNumber: " FIN-42 " },
     elements: { allowCredit: { checked: true } },
     reportValidity() { return true; }, addEventListener(type, handler) { this[type] = handler; }
   };
   context.FormData = class { constructor(element) { return Object.entries(element.data); } };
   context.document.getElementById = (id) => ({ customerForm: form, addCustomerBtn: add, customerName: nameInput, customerNameResults: results, saveCustomerBtn: save, customerContextMenu: { addEventListener() {} } })[id];
   context.localStorage.setItem = (key, value) => { persisted = JSON.parse(value); };
-  context.openModal = (title, body) => { modalBody = body; };
+  context.openModal = (title, body, footer) => { modalBody = body; modalFooter = footer; };
   context.closeModal = context.navigate = context.toast = () => {};
   const search = { addEventListener() {} };
   const container = {
@@ -156,19 +168,27 @@ test("customer form saves and edits contact, credit and business details", () =>
   };
   context.renderAccounts(container);
   add.click();
-  assert.match(modalBody, /name="email"/);
+  assert.match(modalBody, /data-i18n="Email">Email<\/span> <span data-i18n="\(optional\)">\(optional\)<\/span>/);
+  assert.match(modalBody, /<input id="customerEmail" name="email" type="email"[^>]*>/);
+  assert.doesNotMatch(modalBody.match(/<input id="customerEmail"[^>]*>/)[0], /\brequired\b/);
+  assert.match(modalFooter, /<button type="submit" form="customerForm"[^>]*id="saveCustomerBtn"/);
   assert.match(modalBody, /id="customerBusinessHeading"[\s\S]*name="commercialBroadcast"[\s\S]*name="financialNumber"/);
   for (const [field, button] of [["customerCommercialBroadcast", "scanCommercialBroadcast"], ["customerFinancialNumber", "scanFinancialNumber"]]) {
     assert.match(modalBody, new RegExp(`class="document-scan-input"><input id="${field}"[^>]*>\\s*<button[^>]*id="${button}"[^>]*aria-label="Scan [^"]+"[^>]*><svg[^>]*><use href="resource-icons.svg\\?v=document-scan-1#scan"`));
   }
   assert.equal((modalBody.match(/class="document-scan-button"/g) || []).length, 2);
   assert.match(modalBody, /name="customerType"/);
+  assert.match(modalBody, /data-i18n="Account ID">Account ID/);
+  assert.match(modalBody, /data-i18n="Account Name">Account Name/);
+  assert.match(modalBody, /class="search-field"><svg class="search-icon"/);
+  assert.match(modalBody, /data-i18n="Account Type">Account Type/);
+  for (const type of ["Wholesale", "Retail", "Supplier"]) assert.match(modalBody, new RegExp(`value="${type}"`));
   assert.match(modalBody, /name="creditLimit"/);
   assert.match(modalBody, /name="allowCredit" type="checkbox" role="switch"/);
   const generatedId = modalBody.match(/id="customerId" value="([^"]+)" readonly/)[1];
-  assert.equal(generatedId, "CUS-1001");
+  assert.equal(generatedId, "ACC-1001");
   assert.match(modalBody, /name="location"/);
-  save.click();
+  form.submit({ preventDefault() {} });
   const created = persisted.customers.at(-1);
   assert.equal(created.name, "New Customer");
   assert.equal(created.id, generatedId);
@@ -178,7 +198,8 @@ test("customer form saves and edits contact, credit and business details", () =>
   assert.equal(created.email, "new@example.com");
   assert.equal(created.commercialBroadcast, "CB-123");
   assert.equal(created.financialNumber, "FIN-42");
-  assert.equal(created.customerType, "Wholesale");
+  assert.equal(created.customerType, "Supplier");
+  assert.equal(context.validateDB(persisted).customers.at(-1).customerType, "Supplier");
   assert.equal(created.creditLimit, 125.5);
   assert.equal(created.allowCredit, true);
   edit.dataset.editCustomer = persisted.customers[0].id;
@@ -188,7 +209,7 @@ test("customer form saves and edits contact, credit and business details", () =>
   assert.match(modalBody, new RegExp(`id="customerId" value="${edit.dataset.editCustomer}" readonly`));
   form.data = { name: "Green Market", phone: "555-0101", location: "Warehouse", email: "orders@greenmarket.example", customerType: "Retail", creditLimit: "0", commercialBroadcast: "Broadcast", financialNumber: "001" };
   form.elements.allowCredit.checked = false;
-  save.click();
+  form.submit({ preventDefault() {} });
   assert.equal(persisted.customers[0].email, "orders@greenmarket.example");
   assert.equal(persisted.customers[0].customerType, "Retail");
   assert.equal(persisted.customers[0].creditLimit, 0);
@@ -198,11 +219,65 @@ test("customer form saves and edits contact, credit and business details", () =>
   form.data.financialNumber = "new-value";
   context.console = { error() {} };
   context.localStorage.setItem = () => { throw new Error("storage unavailable"); };
-  save.click();
+  form.submit({ preventDefault() {} });
   assert.equal(vm.runInContext('DB.customers[0].financialNumber', context), "001");
   context.localStorage.setItem = (key, value) => { persisted = JSON.parse(value); };
-  save.click();
+  form.submit({ preventDefault() {} });
   assert.equal(persisted.customers[0].financialNumber, "new-value");
+});
+
+test("supplier links survive backup and are protected during edits and deletion", () => {
+  const context = createContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/utilities.js"), "utf8"), context);
+  context.setupCustomerBusinessScan = () => {};
+  const edit = { dataset: {}, addEventListener(type, handler) { this[type] = handler; } };
+  const remove = { dataset: {}, addEventListener(type, handler) { this[type] = handler; } };
+  const element = () => ({ value: "", addEventListener(type, handler) { this[type] = handler; } });
+  const save = element(), input = element(), results = element(), add = element();
+  const form = { data: { name: "Renamed Supplier", phone: "123", location: "", email: "",
+    customerType: "Supplier", creditLimit: "", commercialBroadcast: "", financialNumber: "" },
+    elements: { allowCredit: { checked: false } }, reportValidity: () => true, addEventListener(type, handler) { this[type] = handler; } };
+  const map = { customerForm: form, customerName: input, customerNameResults: results,
+    addCustomerBtn: add, saveCustomerBtn: save, customerContextMenu: element() };
+  context.document.getElementById = (id) => map[id];
+  context.FormData = class { constructor(value) { return Object.entries(value.data); } };
+  let saved; const messages = [];
+  context.localStorage.setItem = (_key, value) => { saved = JSON.parse(value); };
+  context.openModal = context.closeModal = context.navigate = () => {};
+  context.toast = (message) => messages.push(message);
+  const container = { innerHTML: "", querySelector() { return element(); }, querySelectorAll(selector) {
+    return selector === "[data-edit-customer]" ? [edit] : selector === "[data-delete-customer]" ? [remove] : [];
+  } };
+  vm.runInContext(`DB.customers[0].customerType = "Supplier";
+    DB.products[0].supplierAccountId = DB.customers[0].id;
+    DB.products[0].supplier = DB.customers[0].name;
+    recordPurchaseInvoice("PUR-1", "2026-03-10", [{productId: DB.products[0].id,
+      quantity: 1, packSize: 1, unitPrice: 1}], "Store", "Green Market");`, context);
+  edit.dataset.editCustomer = remove.dataset.deleteCustomer = vm.runInContext("DB.customers[0].id", context);
+  context.renderAccounts(container);
+  edit.click();
+  form.submit({ preventDefault() {} });
+  assert.equal(saved.customers[0].name, "Renamed Supplier");
+  assert.equal(saved.products[0].supplier, "Renamed Supplier");
+  assert.equal(saved.products[0].supplierAccountId, saved.customers[0].id);
+  assert.equal(saved.transactions[0].supplierAccountId, saved.customers[0].id);
+  assert.equal(saved.transactions[0].vendor, "Green Market");
+  assert.equal(context.validateDB(JSON.parse(JSON.stringify(saved))).customers[0].customerType, "Supplier");
+  form.data.customerType = "Retail";
+  edit.click();
+  form.submit({ preventDefault() {} });
+  assert.match(messages.at(-1), /Cannot change the type/);
+  assert.equal(vm.runInContext("DB.customers[0].customerType", context), "Supplier");
+  vm.runInContext("delete DB.products[0].supplierAccountId", context);
+  edit.click();
+  form.submit({ preventDefault() {} });
+  assert.match(messages.at(-1), /Cannot change the type/);
+  assert.equal(vm.runInContext("DB.customers[0].customerType", context), "Supplier");
+  remove.click();
+  assert.match(messages.at(-1), /linked records/);
+  const invalid = JSON.parse(JSON.stringify(saved));
+  invalid.products[0].supplierAccountId = "missing";
+  assert.throws(() => context.validateDB(invalid), /Supplier account reference/);
 });
 
 test("customer name search opens an existing customer only after confirmation", () => {
@@ -221,18 +296,31 @@ test("customer name search opens an existing customer only after confirmation", 
   const container = { innerHTML: "", querySelector() { return { addEventListener() {} }; }, querySelectorAll() { return []; } };
   context.renderAccounts(container);
   add.click();
-  nameInput.value = "green";
+  nameInput.focus();
+  assert.equal(results.hidden, true);
+  assert.equal(results.innerHTML, "");
+  nameInput.value = "  GrEeN ";
   nameInput.input();
   assert.match(results.innerHTML, /Green Market/);
   assert.doesNotMatch(results.innerHTML, /City Corner/);
   assert.equal(results.hidden, false);
+  nameInput.value = "A brand new account";
+  nameInput.input();
+  assert.equal(nameInput.value, "A brand new account");
+  assert.equal(results.hidden, true);
+  nameInput.value = "  ";
+  nameInput.input();
+  assert.equal(results.hidden, true);
+  assert.equal(results.innerHTML, "");
+  nameInput.value = "green";
+  nameInput.input();
   const customerId = vm.runInContext("DB.customers[0].id", context);
   const event = { target: { closest() { return { dataset: { customerMatch: customerId } }; } } };
   results.click(event);
-  assert.equal(modal.title, "Add customer");
+  assert.equal(modal.title, "Add Account");
   confirmed = true;
   results.click(event);
-  assert.equal(modal.title, "Edit customer");
+  assert.equal(modal.title, "Edit Account");
   assert.match(modal.body, /value="Green Market"/);
   assert.match(modal.body, new RegExp(`id="customerId" value="${customerId}" readonly`));
 });
@@ -243,7 +331,7 @@ test("customer IDs advance across deletion, backup restore, and older databases"
   delete db.nextCustomerIdNumber;
   assert.equal(context.validateDB(db).nextCustomerIdNumber, 1001);
   db.customers[0].id = "cus-1008";
-  db.customers[1].id = "CUS-1002";
+  db.customers[1].id = "ACC-1002";
   const restored = context.validateDB(db);
   assert.equal(restored.nextCustomerIdNumber, 1009);
   restored.customers = [];
@@ -275,20 +363,40 @@ test("new customer IDs are sequential and failed saves do not consume them", () 
   const container = { innerHTML: "", querySelector() { return { addEventListener() {} }; }, querySelectorAll() { return []; } };
   context.renderAccounts(container);
   add.click();
-  assert.match(modalBody, /id="customerId" value="CUS-1001" readonly/);
+  assert.match(modalBody, /id="customerId" value="ACC-1001" readonly/);
+  let confirmed = false;
+  const confirmations = [];
+  context.confirm = (message) => { confirmations.push(message); return confirmed; };
+  let writes = 0, closed = false;
+  context.localStorage.setItem = () => { writes++; };
+  context.closeModal = () => { closed = true; };
+  form.submit({ preventDefault() {} });
+  assert.deepEqual(confirmations, ['Create a new account named "One"?']);
+  assert.equal(writes, 0);
+  assert.equal(closed, false);
+  assert.equal(vm.runInContext("DB.nextCustomerIdNumber", context), 1001);
+  assert.equal(vm.runInContext("DB.customers.length", context), 2);
+  form.data.name = "  GREEN MARKET  ";
+  form.submit({ preventDefault() {} });
+  assert.equal(confirmations.length, 1);
+  assert.equal(writes, 0);
+  assert.equal(vm.runInContext("DB.nextCustomerIdNumber", context), 1001);
+  form.data.name = "One";
+  confirmed = true;
   context.console = { error() {} };
   context.localStorage.setItem = () => { throw new Error("storage unavailable"); };
-  save.click();
+  form.submit({ preventDefault() {} });
   assert.equal(vm.runInContext("DB.nextCustomerIdNumber", context), 1001);
   assert.equal(vm.runInContext("DB.customers.length", context), 2);
   context.localStorage.setItem = (key, value) => { saved = JSON.parse(value); };
-  save.click();
-  assert.equal(saved.customers.at(-1).id, "CUS-1001");
+  form.submit({ preventDefault() {} });
+  assert.equal(saved.customers.at(-1).id, "ACC-1001");
+  assert.equal(saved.customers.at(-1).email, "");
   add.click();
-  assert.match(modalBody, /id="customerId" value="CUS-1002" readonly/);
+  assert.match(modalBody, /id="customerId" value="ACC-1002" readonly/);
   form.data.name = "Two";
-  save.click();
-  assert.equal(saved.customers.at(-1).id, "CUS-1002");
+  form.submit({ preventDefault() {} });
+  assert.equal(saved.customers.at(-1).id, "ACC-1002");
 });
 
 function customerScanHarness(recognize) {
@@ -452,12 +560,14 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     { status: "Sent", allowed: true, limit: 50, price: 50.01, saved: false },
     { status: "Sent", allowed: true, limit: 50, price: 50, saved: true },
     { status: "Paid", allowed: null, limit: null, price: 100, saved: true },
+    { status: "Paid", allowed: null, limit: null, price: 111, rate: 11, saved: true },
     { status: "Paid", allowed: null, limit: null, price: 1, qty: 100, saved: false },
     { status: "Draft", allowed: null, limit: null, price: 100, saved: true }
   ]) {
     const context = createContext();
     const db = context.sampleDB();
     db.invoices = [];
+    if (scenario.rate) db.settings = { taxRules: [{ id: "vat", name: "VAT", rate: scenario.rate }], salesTaxId: "vat" };
     db.products[0].location = "Warehouse";
     Object.assign(db.customers[0], { allowCredit: scenario.allowed, creditLimit: scenario.limit });
     context.testDB = db;
@@ -465,7 +575,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     const field = (value) => ({ value, addEventListener(type, handler) { this[type] = handler; } });
     const form = {
       elements: { customer: field("Green Market"), customerEmail: field(""), customerPhone: field(""),
-        status: field(scenario.status), discountRate: field("0"), taxRate: field("0") },
+        status: field(scenario.status), discountRate: field("0"), taxRate: field(String(scenario.rate || 0)) },
       reportValidity() { return true; }
     };
     const lineFields = {
@@ -484,7 +594,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
       constructor() {
         return Object.entries({ number: "INV-2000", customer: form.elements.customer.value, customerEmail: "", customerPhone: "",
           date: "2026-01-01", dueDate: "", currency: "USD", priceType: "Standard", status: form.elements.status.value,
-          discountRate: "0", taxRate: "0" });
+          discountRate: "0", taxRate: form.elements.taxRate.value });
       }
     };
     let message = "";
@@ -493,6 +603,7 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
       for (const currency of ["USD", "LBP", "SYP"]) {
         assert.match(options, new RegExp(`<option value="${currency}"[^>]*>${currency}</option>`));
       }
+      if (scenario.rate) assert.match(html, new RegExp(`id="invoiceTax"[^>]*value="${scenario.rate}"`));
     };
     context.closeModal = context.navigate = () => {};
     context.toast = (value) => { message = value; };
@@ -506,6 +617,10 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
     context.localStorage.setItem = (key, value) => { persisted = JSON.parse(value); };
     const startingStock = db.products[0].stock;
     context.editInvoice();
+    if (scenario.rate) {
+      assert.equal(lineFields[".invoice-win"].textContent, "$82.00");
+      assert.equal(lineFields[".invoice-win-percent"].textContent, "82.00%");
+    }
     form.reportValidity = () => false;
     print.click();
     assert.equal(printed, undefined);
@@ -530,6 +645,8 @@ test("invoice saving enforces credit before changing stock or invoices", () => {
       assert.equal(db.products[0].stock, startingStock);
     } else {
       assert.equal(persisted.invoices[0].status, scenario.status);
+      assert.equal(persisted.invoices[0].taxInclusive, true);
+      if (scenario.rate) assert.equal(persisted.invoices[0].taxAmount, 11);
       assert.equal(persisted.products[0].stock, startingStock - (scenario.status === "Draft" ? 0 : 1));
       assert.equal(persisted.invoices[0].items[0].location, "Warehouse");
       assert.equal(persisted.products[0].stockByLocation.Warehouse, startingStock - (scenario.status === "Draft" ? 0 : 1));

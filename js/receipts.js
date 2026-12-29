@@ -17,7 +17,7 @@ function formatReceipt(receipt) {
   }
   if (receipt.taxAmount) {
     const sign = receipt.kind === "return" ? -1 : 1;
-    lines.push("", `Subtotal: ${money(sign * (receipt.amount - receipt.taxAmount))}`, `Tax (${receipt.taxRate}%): ${money(sign * receipt.taxAmount)}`);
+    lines.push("", `Subtotal: ${money(sign * (receipt.amount - receipt.taxAmount))}`, `${receipt.taxInclusive ? "Tax included" : "Tax"} (${receipt.taxRate}%): ${money(sign * receipt.taxAmount)}`);
   }
   lines.push("", `Total: ${money((receipt.kind === "return" ? -1 : 1) * receipt.amount)}`);
   if (receipt.signature) lines.push(`Signature: ${receipt.signature}`);
@@ -153,6 +153,12 @@ function setupCryptoPayment(amountDue) {
 }
 
 function renderReceipts(container) {
+  const canUsePaymentReceipts = () => {
+    const allowed = typeof allowedTabs === "function" ? allowedTabs() : null;
+    return !allowed || allowed.includes("paymentreceipts");
+  };
+  const visibleReceipts = DB.receipts.filter((receipt) =>
+    canUsePaymentReceipts() || receipt.kind === "sale" || receipt.kind === "return");
   const items = [];
   let mode = "sale";
   container.innerHTML = `
@@ -191,7 +197,7 @@ function renderReceipts(container) {
             <label class="sr-only" for="receiptCreatedAt" data-i18n="Created at (UTC)">Created at (UTC)</label><input id="receiptCreatedAt" type="text" placeholder="Recorded on save" data-i18n-placeholder="Recorded on save" readonly></details>
           <dl class="pos-totals">
             <div><dt data-i18n="Subtotal">Subtotal</dt><dd id="receiptSubtotal"></dd></div>
-            <div><dt><label for="receiptTaxRate" data-i18n="Tax rate (%)">Tax rate (%)</label> <input id="receiptTaxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" inputmode="decimal"></dt><dd id="receiptTax"></dd></div>
+            <div><dt><label for="receiptTaxRate" data-i18n="Tax included (%)">Tax included (%)</label> <input id="receiptTaxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" inputmode="decimal"></dt><dd id="receiptTax"></dd></div>
             <div class="pos-total"><dt data-i18n="Total">Total</dt><dd id="receiptTotal" aria-live="polite"></dd></div>
           </dl>
           <fieldset class="pos-payment"><legend class="sr-only" data-i18n="Payment method">Payment method</legend><div id="receiptPaymentMethods" class="pos-payment-options">
@@ -218,7 +224,7 @@ function renderReceipts(container) {
           </aside>
           <div class="pos-mobilebar"><span><span data-i18n="Total">Total</span><strong id="receiptMobileTotal"></strong></span><button class="btn pos-save" type="submit" data-i18n="Save and Print">Save and Print</button></div>
         </form>
-        <details class="receipt-payment"><summary data-i18n="Record account payment">Record account payment</summary>
+        ${canUsePaymentReceipts() ? `<details class="receipt-payment"><summary data-i18n="Record account payment">Record account payment</summary>
           <form id="accountPaymentForm" class="account-payment-receipt" data-explicit-save>
             <header class="account-payment-heading"><div><strong>Trovox</strong><h3 data-i18n="Payment Receipt">Payment Receipt</h3></div><span class="badge badge-blue" data-i18n="Unlinked account payment">Unlinked account payment</span></header>
             <p class="muted" data-i18n="Receipts credit the customer's account on the receipt date. They do not mark invoices as paid or change accounting totals.">Receipts credit the customer's account on the receipt date. They do not mark invoices as paid or change accounting totals.</p>
@@ -230,11 +236,11 @@ function renderReceipts(container) {
             <div class="field full"><label for="paymentSignature" data-i18n="Signature (typed name)">Signature (typed name)</label><input id="paymentSignature" name="signature" required></div>
             </div><div class="account-payment-actions"><button class="btn btn-secondary" type="submit" value="save" data-i18n="Save receipt">Save receipt</button><button class="btn" type="submit" value="print" data-i18n="Save and print / PDF">Save and print / PDF</button></div>
           </form>
-        </details>
+        </details>` : ""}
     </div>
     <div class="panel pos-log"><div class="panel-header"><h2 data-i18n="Cash Sales log">Cash Sales log</h2>${sectionSearchMarkup("saleLogSearch", "Search cash sales")}</div>
       <div class="panel-body"><div class="table-wrap"><table id="saleLogTable"><thead><tr><th data-i18n="Number">Number</th><th data-i18n="Date">Date</th><th data-i18n="Customer">Customer</th><th data-i18n="Payment method">Payment method</th><th class="text-right" data-i18n="Amount">Amount</th><th data-i18n="Actions">Actions</th></tr></thead>
-        <tbody>${DB.receipts.slice().reverse().map((r) => {
+        <tbody>${visibleReceipts.slice().reverse().map((r) => {
           const text = formatReceipt(r);
           const customer = DB.customers.find((c) => c.id === r.customerId || c.name === r.customer);
           const email = customer?.email || "";
@@ -262,10 +268,10 @@ function renderReceipts(container) {
   const taxRateInput = document.getElementById("receiptTaxRate");
   const signed = (cents) => money((mode === "return" && cents ? -cents : cents) / 100);
   const saleTotals = () => {
-    const subtotal = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
+    const gross = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
     const rate = Number(taxRateInput.value) || 0;
-    const tax = rate > 0 && rate <= 100 ? Math.round(subtotal * rate / 100) : 0;
-    return { rate, subtotal, tax, total: subtotal + tax };
+    const tax = rate > 0 && rate <= 100 ? Math.round(gross * rate / (100 + rate)) : 0;
+    return { rate, subtotal: gross - tax, tax, total: gross };
   };
   const crypto = setupCryptoPayment(() => saleTotals().total / 100);
   const updatePaymentFields = (method) => {
@@ -318,7 +324,8 @@ function renderReceipts(container) {
     const priceCents = Math.round(product.price * 100);
     if (!Number.isSafeInteger(priceCents) || priceCents < 0) { toast("Product price is outside the supported range.", "error"); return false; }
     if (existing) existing.qty += 1;
-    else items.push({ productId: product.id, name: product.name, qty: 1, price: priceCents / 100, cost: product.cost });
+    else items.push({ productId: product.id, name: product.name, qty: 1, price: priceCents / 100, cost: product.cost,
+      ...(product.costCurrency ? { costCurrency: product.costCurrency } : {}) });
     renderItems();
     return true;
   }
@@ -451,9 +458,8 @@ function renderReceipts(container) {
       if (mode === "sale") quantities = invoiceStockQuantities(lines);
     } catch (error) { toast(error.message, "error"); return; }
     const timestamp = new Date().toISOString(), date = timestamp.slice(0, 10);
-    const receipt = { id: uid("R"), number: nextDocumentNumber("RCT", DB.receipts), date, timestamp, kind: mode, customerId: customer?.id || "", customer: customer?.name || "", paymentMethod: data.paymentMethod, invoiceNumber, referenceNumber, cardLast4: last4, cryptoAddress: address, amount: cents / 100, signature: "", items: lines.map(({ product, ...item }) => item) };
+    const receipt = { id: uid("R"), number: nextDocumentNumber("RCT", DB.receipts), date, timestamp, kind: mode, customerId: customer?.id || "", customer: customer?.name || "", paymentMethod: data.paymentMethod, invoiceNumber, referenceNumber, cardLast4: last4, cryptoAddress: address, amount: cents / 100, signature: "", taxInclusive: true, taxRate: rate, taxAmount: tax / 100, items: lines.map(({ product, ...item }) => item) };
     if (data.paymentMethod === "Crypto") receipt.cryptoNetwork = crypto.network();
-    if (tax) Object.assign(receipt, { taxRate: rate, taxAmount: tax / 100 });
     const previous = JSON.parse(JSON.stringify(DB));
     try {
       if (mode === "return") lines.forEach((line) => recordStockMovement(line.product, "Stock in", line.qty, date, line.location));
@@ -479,8 +485,9 @@ function renderReceipts(container) {
       }
     }
   });
-  document.getElementById("accountPaymentForm").addEventListener("submit", (event) => {
+  document.getElementById("accountPaymentForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
+    if (!canUsePaymentReceipts()) return;
     const payment = event.currentTarget;
     if (!payment.reportValidity()) return;
     const data = Object.fromEntries(new FormData(payment)), customer = DB.customers.find((c) => c.id === data.customer);
@@ -500,7 +507,7 @@ function renderReceipts(container) {
     }
   });
   container.querySelectorAll("[data-print-receipt]").forEach((button) => button.addEventListener("click", () => {
-    const receipt = DB.receipts.find((r) => r.id === button.dataset.printReceipt);
+    const receipt = visibleReceipts.find((r) => r.id === button.dataset.printReceipt);
     if (!receipt) { toast("Receipt not found.", "error"); return; }
     printSaleReceipt(receipt);
   }));

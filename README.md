@@ -51,11 +51,16 @@ Administrators configure the system on the **Settings** page before going live.
 | Role | Access |
 | --- | --- |
 | Administrator | Everything, including settings, staff accounts and end of day |
-| Cashier | Cash sales, invoices, payment receipts and customer accounts |
+| Cashier | Cash sales and customer accounts |
 | Warehouse Keeper | Warehouse stock and the product catalogue |
 
+Cashiers cannot open the profile, invoice or payment receipt pages, create account
+payments from Cash Sales, or use account-menu actions for restricted pages.
+
 - **Tax rules:** named rates with a default for sales (cash sales, invoices, credit notes)
-  and purchases. Defaults pre-fill new documents and can be changed on each one.
+  and purchases. Defaults pre-fill new documents and can be changed on each one. New
+  sales prices include tax; purchases add tax to their prices. Existing documents and
+  drafts keep their original calculation, including linked invoice credits.
 - **Connect & Rate:** follow Trovox on X and Instagram, and give a 1–5 star rating. The
   rating is saved only in this browser.
 
@@ -63,7 +68,7 @@ Administrators configure the system on the **Settings** page before going live.
 
 Use **Dark Mode** or **Light Mode** in the sidebar to switch the shared theme for pages and dialogs. The choice is saved in this browser; the default is light. The sidebar's **Receipt Book** opens the Payment Receipt page.
 
-The interface uses navy-purple accents in both themes; the dark dashboard and navigation blend deep navy, electric blue and purple. Every list section header has the same search bar,
+The interface uses navy-purple accents in both themes; light borders mirror dark-mode contrast, tables have outlined boundaries and contrasting headers, and the dashboard uses gradient borders in both modes. The dark dashboard and navigation blend deep navy, electric blue and purple. Every list section header has the same search bar,
 which filters the records shown under it.
 
 The project has no build step or package installation. Serve the repository root with Python:
@@ -94,14 +99,14 @@ be inaccurate, including financial terms. Some text may fall back to English. Ch
 important information against English.
 The interface uses the bundled MIT-licensed i18next 25.8.18 library.
 
-## Customers
+## Accounts
 
-New customer IDs are generated sequentially starting at `CUS-1001`; existing IDs remain
-unchanged. Deleted IDs are not reused, and the next number is included in backups.
+New account IDs are generated sequentially starting at `ACC-1001`; existing IDs (including
+older `CUS-` ones) remain unchanged and numbering continues after them. Deleted IDs are not reused, and the next number is included in backups.
 Customer records can include a location,
-wholesale or retail type, credit limit, and credit permission. Deletion requires
-confirmation and is blocked for customers with linked invoices, quotations, credit
-notes, or receipts so their history remains accessible.
+Wholesale, Retail or Supplier type, credit limit, and credit permission. Deletion requires
+confirmation and is blocked for accounts with linked sales, products or purchases.
+Supplier accounts with linked records cannot change type.
 
 ## Information and support
 
@@ -122,6 +127,11 @@ estimated profit also subtracts item cost and expenses. An invoice settled by li
 payments becomes Paid and is included using its invoice date. Unlinked account payments
 and credit sale receipts do not change these figures or invoice status.
 Numbers are estimates, not an accounting ledger.
+Dashboard financial figures and stock value use USD only. Set a product's cost currency
+before recording a sale to include its cost when the sale uses the same currency.
+Unspecified or mismatched costs are excluded, so estimated profit and stock value may
+be incomplete. The currency is captured on new transaction lines; changing a product's
+currency does not rewrite older lines. Older annual archives retain their original figures.
 Positive dashboard amounts are green, negative amounts are red, and costs and expenses are red.
 Zero amounts remain neutral except for costs and expenses.
 
@@ -201,10 +211,11 @@ expenses and estimated net profit, and marks a report **Settled** once it is sav
 Expenses saved before this field existed do not change drawer cash.
 
 Invoice creation supports multiple product lines, selectable USD/EUR/GBP/AED/CAD/AUD/JPY/CNY/INR/LBP/SYP currencies, and standard pricing. Line win is
-the difference between selling price and cost times quantity; win percentage is win divided
-by the line sales total (before invoice-level discount and tax). A zero-sales line has no
+the difference between the tax-exclusive line price and cost times quantity; win percentage is win divided
+by the tax-exclusive line sales total, before invoice-level discount. A zero-sales line has no
 win percentage. Discount and tax are percentages, applied in that order, with each amount
-rounded to cents. Invoice lines do not use product barcodes, pack details, or additional
+rounded to cents. For new invoices, tax is included in the discounted price rather than
+added to it. Invoice lines do not use product barcodes, pack details, or additional
 price tiers; All Quant shows the product's current stock in the single inventory pool.
 
 Products support an optional barcode, pack size, and carton cost. Entering a valid pack
@@ -223,8 +234,9 @@ cost, or invoice quantities. Piece margin uses cost per piece and retail price p
 carton margin uses cost per carton (box cost) and the calculated carton price. Margin is
 (selling price minus cost) divided by selling price, and is unavailable for zero selling
 price. Stock movements are recorded in pieces, not cartons. Products may optionally have
-a supplier name, with customer names offered as suggestions. Supplier names are independent
-text, not links to customer records. Existing customer-linked products display that customer's
+a supplier name, with account names offered as suggestions. An exact, case-insensitive
+match to a Supplier account links the product to that account; other names remain independent
+text. Renaming a linked supplier updates its products. Existing customer-linked products display that customer's
 name as the supplier until saved, at which point the customer link is removed. Leaving reorder
 level blank disables reorder alerts for that product. Existing categories, descriptions, and additional price tiers
 remain in backups even though they are no longer editable in the product form. The camera
@@ -244,8 +256,9 @@ sent invoices require credit permission and a limit, and cannot push the custome
 balance above that limit. Draft and paid invoices do not add unpaid credit exposure.
 Existing customers must be configured before receiving sent invoices. Existing customer
 email addresses are retained and can still be edited; email can also be added during registration.
-Customer IDs are assigned automatically. The name field suggests existing customers;
-opening a match replaces the current form after confirmation. Business details may include
+Account IDs are assigned automatically. Typing an account name suggests matching existing accounts;
+opening a match replaces the current form after confirmation. Creating a new account also requires confirmation.
+Business details may include
 an optional Commercial Broadcast and Financial Number. These settings are included in backups.
 Each business field has an inline scan icon for a photo of a single printed value using local OCR;
 review the editable result before saving. The image is not uploaded or saved. The OCR engine
@@ -274,14 +287,20 @@ to export a full JSON business backup and restore one after confirmation; restor
 all business data. The export includes all dates, not only the current day. Expenses are
 grouped by month; expand a month and then a day to see its records.
 End of Day shows a readable report and can print it or save a snapshot locally. Choose a date
-or a saved report to view it; refresh from current data to recalculate it, and save again to
-replace that date's snapshot. Counted cash is optional and is saved with the report. JSON
+and currency or a saved report to view it; amounts are never converted or added across
+currencies. Purchases, POS sales and expenses are recorded in USD. Refresh from current data to
+recalculate a report, and save again to replace that date and currency's snapshot. Counted cash
+is optional and is saved with the report. Older snapshots may contain combined currencies;
+refresh and save them to recalculate separately. Non-USD profit is unavailable when any relevant cost
+has no matching currency; USD estimates can also be incomplete. JSON
 backups are exported separately from Expenses and include saved reports and other business data,
 but exclude staff logins, profiles, photos and local chat.
 Purchases has its own page above Product catalogue. Its optional invoice-number scan icon reads
 an image locally and can prefill the editable invoice number and date without overwriting
-manually entered values. The optional supplier field accepts a name or an existing product
-supplier suggestion. Review the result and enter product lines manually. The OCR
+manually entered values. The supplier field accepts a name or an existing product or Supplier
+account suggestion. Exact matches to Supplier accounts are linked by ID; other names remain
+free text. Purchase records retain the supplier name recorded at the time of purchase.
+Review the result and enter product lines manually. The OCR
 engine and English model are downloaded on first use; the invoice image is not uploaded.
 OCR requires an internet connection for the initial download.
 Purchase invoices contain an invoice number and multiple product lines. Quantity is in
@@ -312,10 +331,11 @@ also allow manual descriptions. The invoice and credit note Print buttons valida
 the current document without saving it; use Save to record it. Draft invoices can be edited
 and then saved as drafts or issued. Credit notes offer Save draft; drafts can be edited and
 do not affect stock, balances, reports, or available credit quantities until saved as issued.
-Invoice rows provide View and Print actions; credit note rows provide Print and, when item
-details exist, View. Printing saved credit notes preserves the recorded total, including
-rounding allocated across partial credits; older notes without item details print their
-available information.
+Invoice and credit note rows provide View and Print actions using the same document layout.
+Printing saved credit notes preserves the recorded total, including rounding allocated across
+partial credits; older notes without item details show only their available information.
+Issuer details, customer addresses, delivery details, purchase orders, terms and payment
+instructions are not stored by these documents and are shown as unspecified.
 Camera scanning requires HTTPS (or localhost), a supported browser, and camera permission.
 Enter reapplies live searches; in a numeric item field, it adds a line after validating
 the current invoice, credit note, or purchase item. In Cash Sales, Enter in the product
@@ -325,7 +345,7 @@ not save a transaction. Multiline fields keep their normal behavior.
 Products must exist in the catalogue and have available stock across all locations. The POS
 deducts from the product's default location first, then the others.
 The screen uses the shared light theme with a sticky checkout panel on wide screens, and item cards with a
-sticky total bar on small screens. An optional tax rate (default 0%) is added to the total and
+sticky total bar on small screens. The configured sales tax rate is included in the total and
 stored on the receipt; tax is excluded from sales revenue.
 The cart total updates as items and quantities change. Cash,
 Visa and Crypto sales can be recorded without a customer account. The POS does not offer credit
@@ -358,12 +378,16 @@ Its compact receipt form can save and directly print the payment after saving.
 These legacy unlinked payments require a typed signature, which is not verified, and do not
 change invoice status.
 
-Under Sales, **Receipts** searches unpaid, sent invoices by number or customer as you type.
+Under Sales, **Receipt Book** searches current unpaid, sent invoices by number or customer as you type.
+An unfinished receipt remains in memory when switching views, including a selected attachment,
+until it is saved or cancelled. It is not retained after a page reload or sign-out. Card details
+such as the full card number, expiry, and CVC remain in memory only and are never saved.
 The next receipt number is shown beside the invoice search and assigned automatically.
 Search and select a customer by name or account ID in the customer field.
 If another receipt changes the next number while the form is open, review the updated number
 and save again.
-Choose a matching result, or enter the exact invoice number to populate its customer account.
+Choose a matching result using the mouse or arrow keys and Enter, or enter an unambiguous
+exact invoice number to populate its customer account.
 The invoice result displays its customer, date, and total; the customer account is selected
 automatically. Invoice tax is already included in the total. The amount payable accounts for linked payments and
 return sales, and the balance updates as the payment is entered.
@@ -397,8 +421,13 @@ in the Receipts log. Save and Print saves first and opens the browser print dial
 as PDF from the log. Printed receipts and WhatsApp/email drafts include entered payment
 details and notes. Sharing opens the external app and requires confirmation.
 Receipt data is stored locally and included in backups.
-End of Day shows linked invoice payments and new unlinked account payments on their payment dates;
-only cash payments affect expected cash.
+End of Day shows linked invoice and unlinked account payments on their payment dates; bank
+transfers appear on the actual clearing date entered by the operator. Trovox is not connected
+to the bank and cannot verify that date. Cleared transfers without a recorded clearing date
+are excluded from daily totals until reviewed in Payment Receipt History. Pending and failed
+transfers are excluded. Only cash payments affect expected cash. Paid invoices without linked cleared receipts appear
+under payment method unknown and do not affect expected cash. Existing saved daily reports
+retain their original figures until refreshed and saved again.
 
 Each account's profile details and avatar photo are stored separately in this browser's localStorage,
 not in the Utilities backup. They are not synchronized across devices and can be lost when
@@ -420,7 +449,8 @@ node --test tests/storage.test.cjs
 
 ## Customer accounts
 
-Customers have a name, phone, and optional email. Each account shows Debit, Credit,
+Customers have a required name and phone, and an optional email. Use Save and confirm
+to create an account. Each account shows Debit, Credit,
 Amount paid, and Remaining balance, calculated from records rather than stored. Sent or
 paid invoices debit the account on the invoice date; sale receipts debit it, while cash
 sale receipts, account payments, paid invoices and credit notes also credit it. Linked

@@ -151,10 +151,10 @@ test("Product catalogue and Warehouse are sidebar links alongside the Sales menu
   const nav = html.match(/<nav class="nav">[\s\S]*?<\/nav>/)[0];
   const menu = html.match(/<details id="salesMenu"[\s\S]*?<\/details>/)[0];
   assert.doesNotMatch(nav, /productsMenu|products-menu|data-i18n="Products">Products/);
-  assert.match(nav, /<a href="#purchases" data-tab="purchases"[^>]*>[\s\S]*?data-i18n="Purchases">Purchases<\/span><\/a>\s*<a href="#products" data-tab="products"[^>]*>[\s\S]*?data-i18n="Product catalogue">Product catalogue<\/span><\/a>\s*<a href="#warehouse" data-tab="warehouse"/);
+  assert.match(nav, /<a href="#products" data-tab="products"[^>]*>[\s\S]*?data-i18n="Product catalogue">Product catalogue<\/span><\/a>\s*<a href="#purchases" data-tab="purchases"[^>]*>[\s\S]*?data-i18n="Purchases">Purchases<\/span><\/a>\s*<a href="#warehouse" data-tab="warehouse"/);
   const topLevelTabs = [...nav.replace(menu, '<a data-tab="sales"></a>').matchAll(/data-tab="([^"]+)"/g)]
     .map(([, tab]) => tab);
-  assert.deepEqual(topLevelTabs, ["dashboard", "accounts", "sales", "purchases", "products", "warehouse", "Expenses", "settings"]);
+  assert.deepEqual(topLevelTabs, ["dashboard", "accounts", "sales", "products", "purchases", "warehouse", "Expenses", "settings"]);
   assert.doesNotMatch(nav, /data-tab="profile"/);
   assert.doesNotMatch(menu, /<details[\s\S]*?<details/);
   assert.match(menu, /<summary[^>]*><span class="sales-expand-icon" aria-hidden="true"><\/span><svg class="nav-icon"[^>]*aria-hidden="true">[\s\S]*?<\/svg><span data-i18n="Sales">Sales<\/span><\/summary>/);
@@ -398,6 +398,34 @@ test("unauthenticated navigation does not render private application pages", () 
     },
     window: { addEventListener() {} },
     location: { hash: "" }
+  });
+
+  test("cashier navigation is limited to cash sales and customer accounts", () => {
+    const links = ["receipt", "accounts", "invoices", "paymentreceipts"].map((tab) => ({
+      dataset: { tab }, classList: { toggle() {} }, addEventListener() {}
+    }));
+    const elements = { salesMenu: {}, endOfDayBtn: {}, pageTitle: {}, topbarActions: {}, content: {}, dashboardLanguage: {}, headerProfile: {} };
+    const rendered = [];
+    const restricted = () => { throw new Error("Restricted page rendered"); };
+    const context = vm.createContext({
+      AUTHENTICATED: true, AUTH_ROLE: "cashier", allowedTabs: () => ["receipt", "accounts"],
+      document: { querySelectorAll: () => links, getElementById: (id) => elements[id], addEventListener() {} },
+      window: { addEventListener() {} }, location: { hash: "" },
+      renderReceipts: () => rendered.push("receipt"), renderAccounts: () => rendered.push("accounts"),
+      renderProducts: restricted, renderWarehouse: restricted, renderInvoices: restricted, renderPaymentReceipts: restricted,
+      renderQuotations: restricted, renderCreditNotes: restricted, renderUtilities: restricted, renderPurchases: restricted
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, "js/app.js"), "utf8"), context);
+    context.updateOverviewProfile = () => {};
+    for (const tab of ["invoices", "paymentreceipts", "profile"]) {
+      context.navigate(tab);
+      assert.equal(context.location.hash, "receipt");
+    }
+    assert.deepEqual(links.map((link) => link.hidden), [false, false, true, true]);
+    assert.equal(elements.headerProfile.hidden, true);
+    context.navigate("accounts");
+    assert.equal(context.location.hash, "accounts");
+    assert.deepEqual(rendered, ["receipt", "receipt", "receipt", "accounts"]);
   });
 
   test("warehouse keeper is redirected from financial pages and sees only inventory navigation", () => {

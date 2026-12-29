@@ -183,10 +183,10 @@ test("invoice and credit note row actions open the correct saved record", () => 
   const invoiceId = vm.runInContext("DB.invoices[0].id", context);
   const button = (dataset) => ({ dataset, addEventListener(type, handler) { this[type] = handler; } });
   const invoiceView = button({ viewInvoice: invoiceId }), invoicePrint = button({ printInvoice: invoiceId });
-  const creditView = button({ creditDetails: "new" }), creditPrint = button({ printCredit: "new" }), legacyPrint = button({ printCredit: "legacy" });
+  const creditView = button({ creditDetails: "new" }), legacyView = button({ creditDetails: "legacy" }), creditPrint = button({ printCredit: "new" }), legacyPrint = button({ printCredit: "legacy" });
   const buttons = {
     "[data-view-invoice]": [invoiceView], "[data-print-invoice]": [invoicePrint],
-    "[data-credit-details]": [creditView], "[data-print-credit]": [creditPrint, legacyPrint]
+    "[data-credit-details]": [creditView, legacyView], "[data-print-credit]": [creditPrint, legacyPrint]
   };
   const container = { innerHTML: "", querySelectorAll: (selector) => buttons[selector] || [], querySelector() { return null; } };
   let modal, printed;
@@ -200,13 +200,23 @@ test("invoice and credit note row actions open the correct saved record", () => 
   assert.match(modal.body, /&lt;Customer&gt;/);
   assert.match(modal.body, /Rice 5kg/);
   assert.match(modal.body, /\$96\.00/);
+  assert.match(modal.body, /sales-document-header[\s\S]*Invoice/);
+  assert.match(modal.body, /Delivery to/);
+  assert.doesNotMatch(modal.body, /Ship to|Shipping/);
   invoicePrint.click();
   assert.equal(printed.id, invoiceId);
   context.renderCreditNotes(container);
   assert.match(container.innerHTML, /data-print-credit="legacy"/);
-  assert.doesNotMatch(container.innerHTML, /data-credit-details="legacy"/);
+  assert.match(container.innerHTML, /data-credit-details="legacy"/);
   creditView.click();
   assert.equal(modal.title, "NEW");
+  assert.match(modal.body, /sales-document-header[\s\S]*Credit note/);
+  assert.match(modal.body, /Service/);
+  legacyView.click();
+  assert.equal(modal.title, "OLD");
+  assert.match(modal.body, /No line item details available/);
+  assert.match(modal.body, /\$4\.00/);
+  assert.match(modal.body, /Unavailable/);
   creditPrint.click();
   assert.equal(printed.note.id, "new");
   assert.equal(printed.totals.total, 10);
@@ -275,7 +285,7 @@ test("product and account actions align with their search bars and open existing
   context.openModal = (value) => { title = value; };
   for (const [render, heading, id, expected] of [
     ["renderProducts", "Inventory", "addProductBtn", "Add product"],
-    ["renderAccounts", "Customer accounts", "addCustomerBtn", "Add customer"],
+    ["renderAccounts", "Accounts", "addCustomerBtn", "Add Account"],
     ["renderPurchases", "Purchases", "addPurchaseBtn", "Record purchase"],
     ["renderUtilities", "Expense records", "addExpenseBtn", "Add expense"]
   ]) {
@@ -475,6 +485,7 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   context.testDB = context.validateDB(context.sampleDB());
   context.testDB.products[0].supplier = "  NORTHWIND & Co ";
   context.testDB.products[1].supplier = "Northwind & Co";
+  context.testDB.customers.push({ id: "SUP-1", name: "Northwind", customerType: "Supplier" });
   vm.runInContext("DB = testDB", context);
   let destination;
   let purchaseFormHTML = "";
@@ -493,11 +504,23 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   assert.match(purchaseFormHTML, /id="purchaseLocation" name="location"/);
   assert.match(purchaseFormHTML, /id="purchaseTotal"/);
   assert.match(purchaseFormHTML, /id="purchaseDate"[^>]*required/);
+  const referenceRow = purchaseFormHTML.match(/<div class="purchase-reference-row">([\s\S]*?)<section class="purchase-items-card"/)[1];
+  assert.deepEqual(["purchaseInvoiceNumber", "purchaseVendor", "purchaseLocation", "purchaseDate"]
+    .map((id) => referenceRow.indexOf(`id="${id}"`)), [
+      referenceRow.indexOf('id="purchaseInvoiceNumber"'), referenceRow.indexOf('id="purchaseVendor"'),
+      referenceRow.indexOf('id="purchaseLocation"'), referenceRow.indexOf('id="purchaseDate"')
+    ].sort((a, b) => a - b));
+  assert.ok(["purchaseInvoiceNumber", "purchaseVendor", "purchaseLocation", "purchaseDate"]
+    .every((id) => referenceRow.includes(`id="${id}"`)));
+  const css = fs.readFileSync(path.join(__dirname, "../css/style.css"), "utf8");
+  assert.match(css, /\.purchase-reference-row\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /\.record-purchase-form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   getElement("purchaseLocation").value = "Warehouse";
   assert.equal(getElement("purchaseLocation").value, "Warehouse");
   getElement("purchaseLocation").value = "Store";
   assert.equal(getElement("purchaseLocation").value, "Store");
-  assert.match(purchaseFormHTML, /<datalist id="purchaseVendors"><option value="Northwind &amp; Co">/);
+  assert.match(purchaseFormHTML, /<datalist id="purchaseVendors">[\s\S]*?<option value="Northwind">/);
+  assert.match(purchaseFormHTML, /<option value="Northwind &amp; Co">/);
   assert.match(purchaseFormHTML, /class="document-scan-input"><input id="purchaseInvoiceNumber"[^>]*>\s*<button[^>]*id="scanPurchaseInvoiceBtn"[^>]*aria-label="Scan invoice"[^>]*><svg[^>]*><use href="resource-icons.svg\?v=document-scan-1#scan"/);
   assert.equal((purchaseFormHTML.match(/class="document-scan-button"/g) || []).length, 2);
   assert.match(purchaseFormHTML, /name="barcode"[^>]*><button[^>]*data-scan-purchase-barcode/);
@@ -530,6 +553,8 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   assert.equal(vm.runInContext("DB.products[0].stockByLocation.Warehouse", context), 12);
   assert.equal(vm.runInContext("DB.transactions[0].amount", context), 25);
   assert.equal(vm.runInContext("DB.transactions[0].vendor", context), "Northwind");
+  assert.equal(vm.runInContext("DB.transactions[0].supplierAccountId", context), "SUP-1");
+  assert.equal(context.validateDB(JSON.parse(vm.runInContext("JSON.stringify(DB)", context))).transactions[0].supplierAccountId, "SUP-1");
 });
 
 test("purchase barcode entry selects unique products and Enter adds only valid lines", () => {

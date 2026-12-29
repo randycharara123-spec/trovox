@@ -65,7 +65,7 @@ test("dashboard sale and cost details include Visa and Crypto but not credit sal
     DB.invoices = [];
     DB.receipts = ["Visa", "Crypto", "Credit"].map((method) => ({
       kind: "sale", paymentMethod: method, number: method, date: "2026-03-04",
-      amount: 24, items: [{name: method + " item", qty: 1, cost: 18}]
+      amount: 24, items: [{name: method + " item", qty: 1, cost: 18, costCurrency: "USD"}]
     }));
   `, context);
   let modal;
@@ -90,7 +90,7 @@ test("dashboard financial colors follow sign and keep costs and expenses red", (
   }
   vm.runInContext(`
     DB.invoices = [{date:"2025-01-01", number:"INV-SEM", customer:"Customer",
-      status:"Paid", total:21, items:[{name:"Item", qty:1, cost:12}]}];
+      status:"Paid", total:21, items:[{name:"Item", qty:1, cost:12, costCurrency:"USD"}]}];
     DB.receipts = []; DB.creditNotes = [];
     DB.expenses = [{date:"2025-01-01", description:"Rent", amount:8}];
     DB.annualArchives = [{year:2024, archivedAt:"2025-01-01",
@@ -142,7 +142,7 @@ test("dashboard exposes metric details without recent invoices or a low-stock pa
     DB.invoices = ["2024-01-03","2024-01-06","2024-01-01","2024-01-05","2024-01-02","2024-01-04"].map(
       (date, index) => ({ id: String(index), number: "INV-" + date.slice(-2), customer: "Customer", date, status: "Sent", total: 10, items: [] })
     );
-    Object.assign(DB.invoices[0], {status: "Paid", total: 100, taxAmount: 10, items: [{cost: 15, qty: 2}]});
+    Object.assign(DB.invoices[0], {status: "Paid", total: 100, taxAmount: 10, items: [{cost: 15, qty: 2, costCurrency: "USD"}]});
     DB.creditNotes = [{date: "2024-01-01", amount: 5}];
     DB.expenses = [{date: "2024-01-01", amount: 20}];
   `, context);
