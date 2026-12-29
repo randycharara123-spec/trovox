@@ -154,6 +154,8 @@ function restockCreditNote(note) {
     const location = [source?.location, product.location].find((place) => PRODUCT_LOCATIONS.includes(place)) || "Store";
     recordStockMovement(product, "Stock in", item.qty, note.date, location);
     Object.assign(item, { location, cost: source?.cost ?? product.cost });
+    const costCurrency = invoice ? source?.costCurrency : product.costCurrency;
+    if (costCurrency) item.costCurrency = costCurrency;
   }
 }
 

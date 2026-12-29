@@ -777,5 +777,9 @@
   "Rate Trovox": "Rate Trovox",
   "Thank you for your rating!": "Thank you for your rating!",
   "Your rating is saved in this browser only.": "Your rating is saved in this browser only.",
-  "Could not save your rating.": "Could not save your rating."
+  "Could not save your rating.": "Could not save your rating.",
+  "Current reports exclude paid invoices without linked cleared receipts from expected cash; saved snapshots retain their original calculation until refreshed.": "Current reports exclude paid invoices without linked cleared receipts from expected cash; saved snapshots retain their original calculation until refreshed.",
+  "Actual bank clearing date": "Actual bank clearing date",
+  "Review clearing date": "Review clearing date",
+  "Paid invoice (payment unknown)": "Paid invoice (payment unknown)"
 }

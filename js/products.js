@@ -30,7 +30,7 @@ function productRows(query = "") {
   const items = DB.products.filter((p) => [p.name, p.sku, p.category, p.barcode || ""].some((value) => value.toLowerCase().includes(term)));
   return items.map((p) => `
     <tr><td><strong>${escapeHTML(p.name)}</strong></td><td>${escapeHTML(p.barcode || "")}</td><td>${escapeHTML(p.category)}</td><td data-i18n="${escapeHTML(p.location || "Unassigned")}">${escapeHTML(p.location || "Unassigned")}</td>
-    ${warehouseOnly ? "" : `<td class="text-right">${money(p.cost)}</td><td class="text-right">${money(p.price)}</td>`}
+    ${warehouseOnly ? "" : `<td class="text-right">${p.costCurrency ? `${escapeHTML(p.costCurrency)} ${money(p.cost, p.costCurrency)}` : `${p.cost} (currency not set)`}</td><td class="text-right">${money(p.price)}</td>`}
     <td class="text-right">${p.stockByLocation?.Store ?? p.stock}</td><td class="text-right">${p.stockByLocation?.Warehouse ?? 0}</td><td class="text-right">${p.stock}</td>${warehouseOnly ? "" : `<td class="text-right">
       <button type="button" class="btn btn-secondary btn-sm btn-icon" data-edit-product="${escapeHTML(p.id)}" aria-label="Edit" data-i18n-aria-label="Edit" title="Edit" data-i18n-title="Edit"><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg#edit"></use></svg></button>
       <button type="button" class="btn btn-secondary btn-sm btn-icon btn-icon-delete" data-delete-product="${escapeHTML(p.id)}" aria-label="Delete" data-i18n-aria-label="Delete" title="Delete" data-i18n-title="Delete"><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg#delete"></use></svg></button>
@@ -79,6 +79,9 @@ function editProduct(product) {
         <div class="field"><label for="productCost" data-i18n="Cost per piece">Cost per piece</label><input id="productCost" name="cost" type="number" min="0" step=".01" value="${p.cost}" required></div>
       </div>
       <p class="product-pricing-hint muted field full" data-i18n="Scroll horizontally to see all prices.">Scroll horizontally to see all prices.</p>
+      <div class="field"><label for="productCostCurrency">Cost currency</label><select id="productCostCurrency" name="costCurrency">
+        <option value="">Not set</option>${SUPPORTED_CURRENCIES.map((currency) => `<option value="${currency}" ${p.costCurrency === currency ? "selected" : ""}>${currency}</option>`).join("")}</select></div>
+      <p class="muted field full">Cost currency applies to future transactions; existing transaction costs are not changed.</p>
       <div class="product-pricing-scroll field full" role="region" aria-label="Price" data-i18n-aria-label="Price" tabindex="0">
         <div class="product-pricing-row">
           <div class="field"><label for="productRetailPrice" data-i18n="Retail price per piece">Retail price per piece</label><input id="productRetailPrice" name="retailPrice" type="number" min="0" step=".01" value="${p.retailPrice ?? p.price}" required></div>

@@ -122,6 +122,11 @@ estimated profit also subtracts item cost and expenses. An invoice settled by li
 payments becomes Paid and is included using its invoice date. Unlinked account payments
 and credit sale receipts do not change these figures or invoice status.
 Numbers are estimates, not an accounting ledger.
+Dashboard financial figures and stock value use USD only. Set a product's cost currency
+before recording a sale to include its cost when the sale uses the same currency.
+Unspecified or mismatched costs are excluded, so estimated profit and stock value may
+be incomplete. The currency is captured on new transaction lines; changing a product's
+currency does not rewrite older lines. Older annual archives retain their original figures.
 Positive dashboard amounts are green, negative amounts are red, and costs and expenses are red.
 Zero amounts remain neutral except for costs and expenses.
 
@@ -274,8 +279,12 @@ to export a full JSON business backup and restore one after confirmation; restor
 all business data. The export includes all dates, not only the current day. Expenses are
 grouped by month; expand a month and then a day to see its records.
 End of Day shows a readable report and can print it or save a snapshot locally. Choose a date
-or a saved report to view it; refresh from current data to recalculate it, and save again to
-replace that date's snapshot. Counted cash is optional and is saved with the report. JSON
+and currency or a saved report to view it; amounts are never converted or added across
+currencies. Purchases, POS sales and expenses are recorded in USD. Refresh from current data to
+recalculate a report, and save again to replace that date and currency's snapshot. Counted cash
+is optional and is saved with the report. Older snapshots may contain combined currencies;
+refresh and save them to recalculate separately. Non-USD profit is unavailable when any relevant cost
+has no matching currency; USD estimates can also be incomplete. JSON
 backups are exported separately from Expenses and include saved reports and other business data,
 but exclude staff logins, profiles, photos and local chat.
 Purchases has its own page above Product catalogue. Its optional invoice-number scan icon reads
@@ -397,8 +406,13 @@ in the Receipts log. Save and Print saves first and opens the browser print dial
 as PDF from the log. Printed receipts and WhatsApp/email drafts include entered payment
 details and notes. Sharing opens the external app and requires confirmation.
 Receipt data is stored locally and included in backups.
-End of Day shows linked invoice payments and new unlinked account payments on their payment dates;
-only cash payments affect expected cash.
+End of Day shows linked invoice and unlinked account payments on their payment dates; bank
+transfers appear on the actual clearing date entered by the operator. Trovox is not connected
+to the bank and cannot verify that date. Cleared transfers without a recorded clearing date
+are excluded from daily totals until reviewed in Payment Receipt History. Pending and failed
+transfers are excluded. Only cash payments affect expected cash. Paid invoices without linked cleared receipts appear
+under payment method unknown and do not affect expected cash. Existing saved daily reports
+retain their original figures until refreshed and saved again.
 
 Each account's profile details and avatar photo are stored separately in this browser's localStorage,
 not in the Utilities backup. They are not synchronized across devices and can be lost when

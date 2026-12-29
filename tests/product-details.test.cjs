@@ -131,7 +131,7 @@ test("product prices and pack details save while legacy fields remain intact", (
   assert.equal(saved.products.at(-1).priceA, 2.75);
   assert.equal(saved.products.at(-1).priceB, null);
   assert.equal(saved.products.at(-1).cost, 0.88);
-  assert.match(context.productRows("Test"), /\$0\.88/);
+  assert.match(context.productRows("Test"), /0\.88 \(currency not set\)/);
   const legacy = vm.runInContext("DB.products[0]", context);
   legacy.description = "Legacy description";
   legacy.priceTiers = [{ name: "Legacy tier", price: 3 }];
