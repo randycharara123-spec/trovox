@@ -179,6 +179,7 @@ test("credit note print validates and prints the current form without saving", (
     }
   };
   context.openModal = () => {};
+  context.setupDocumentCustomer = () => {};
   context.setupDocumentProductSearch = () => () => {};
   context.printCreditDocument = (note, totals) => { printed = { note, totals }; };
   context.toast = (text) => { message = text; };
@@ -231,6 +232,7 @@ test("invoice selector links, restores cancelled choices, and unlinks without lo
   let enabled = true, confirmed = false, message = "";
   const productSelectors = new WeakMap();
   context.openModal = () => {};
+  context.setupDocumentCustomer = () => {};
   context.setupDocumentProductSearch = (row, callback) => {
     productSelectors.set(row, callback);
     return (value) => { enabled = value; };

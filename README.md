@@ -300,7 +300,9 @@ snapshots change only when refreshed. Older product purchases without line items
 change status.
 The Cash Sales POS has one field for product name, SKU, category, or barcode. Select a
 search result, use Add Item or Enter for a unique match, or scan a barcode with the camera.
-Invoice and credit note item rows each have a barcode field and camera scanner.
+Invoice and credit note forms use the same single-column layout, searchable customer
+suggestions, and stacked item cards on mobile and desktop. Existing customer names are
+suggested as you type; new names can still be entered. Each item card has a barcode field and camera scanner.
 Choose an invoice product from its row's list, or enter a credit note description in its
 row; Add item creates a new row. Exact barcode input is applied automatically;
 press Enter when one barcode is a prefix of another. Credit notes linked to an invoice
