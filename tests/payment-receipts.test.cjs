@@ -78,6 +78,7 @@ test("receipt form has the metadata, method tabs, four panels and footer without
   for (const id of ["paymentInvoiceSearch", "paymentCustomerSearch"]) {
     assert.match(html, new RegExp(`<div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="${id}"`));
   }
+  assert.match(html, /id="paymentInvoiceSearch"[^>]*role="combobox"[^>]*aria-controls="paymentInvoiceResults"[^>]*><\/div>\s*<div id="paymentInvoiceResults"[^>]*role="listbox"/);
   assert.deepEqual([...html.matchAll(/name="paymentMethod" value="([^"]+)"/g)].map((match) => match[1]),
     ["Cash", "Card", "Crypto", "Bank transfer"]);
   for (const id of ["paymentCardNumber", "paymentCardExpiry", "paymentCardCvc"]) {
@@ -230,6 +231,58 @@ test("invoice search filters by number or customer and clears stale selections",
   search.input();
   assert.match(f.element("paymentInvoiceResults").innerHTML, /INV-1001/);
   assert.doesNotMatch(f.element("paymentInvoiceResults").innerHTML, /INV-2000/);
+});
+
+test("invoice search displays live, selectable matches including exact-number prefixes", () => {
+  const f = setup();
+  vm.runInContext(`DB.invoices.push(
+    { ...DB.invoices[0], id: "longer", number: "INV-1001-EXT", customer: "City Corner" },
+    { ...DB.invoices[0], id: "draft", number: "INV-1001-DRAFT", status: "Draft" });`, f.context);
+  const search = f.element("paymentInvoiceSearch");
+  const results = f.element("paymentInvoiceResults");
+  search.value = "inv-1001";
+  search.input();
+  assert.equal(f.element("paymentInvoice").value, "");
+  assert.equal(results.hidden, false);
+  assert.equal(search.attrs["aria-expanded"], "true");
+  assert.match(results.innerHTML, /INV-1001 — Green Market/);
+  assert.match(results.innerHTML, /INV-1001-EXT — City Corner/);
+  assert.doesNotMatch(results.innerHTML, /DRAFT/);
+
+  const options = [0, 1].map((index) => ({
+    id: `paymentInvoiceOption${index}`, attrs: {},
+    setAttribute(name, value) { this.attrs[name] = value; }, scrollIntoView() {}
+  }));
+  results.querySelectorAll = () => options;
+  const key = (name) => ({ key: name, preventDefault() {}, stopPropagation() {} });
+  search.keydown(key("ArrowDown"));
+  search.keydown(key("ArrowDown"));
+  assert.equal(search.attrs["aria-activedescendant"], "paymentInvoiceOption1");
+  search.keydown(key("Enter"));
+  assert.equal(f.element("paymentInvoice").value, "longer");
+  assert.equal(f.element("paymentCustomerAccount").value, vm.runInContext("DB.customers[1].id", f.context));
+  assert.equal(search.value, "INV-1001-EXT");
+  assert.equal(results.hidden, true);
+  assert.equal(search.attrs["aria-expanded"], "false");
+  Object.assign(f.form.data, {
+    invoiceId: f.element("paymentInvoice").value,
+    invoiceNumber: search.value,
+    customerId: f.element("paymentCustomerAccount").value
+  });
+  f.submit();
+  assert.equal(f.saved.receipts[0].invoiceId, "longer");
+  assert.equal(f.saved.receipts[0].customer, "City Corner");
+
+  search.value = "late";
+  search.input();
+  assert.equal(results.hidden, true);
+  vm.runInContext(`DB.invoices.push({ ...DB.invoices[0], id: "late", number: "LATE-1" });`, f.context);
+  search.input();
+  assert.match(results.innerHTML, /LATE-1/);
+  vm.runInContext('DB.invoices.find((invoice) => invoice.id === "late").status = "Paid";', f.context);
+  results.click({ target: { closest() { return { dataset: { invoiceResult: "late" } }; } } });
+  assert.equal(f.element("paymentInvoice").value, "");
+  assert.equal(results.hidden, true);
 });
 
 test("choosing an invoice result synchronizes the customer and editing the customer clears the link", () => {
