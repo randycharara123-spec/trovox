@@ -166,7 +166,7 @@ function openEndOfDay(date = now(), options = {}) {
   const summary = snapshot || summarizeDay(DB, date, currency);
   const counted = options.counted ?? (snapshot?.countedCash ?? "");
   openModal("End of Day", renderEndOfDayBody(summary, counted, !!snapshot),
-    `<button type="button" class="btn" id="eodSave" data-i18n="Save">Save</button><button type="button" class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button><button type="button" class="btn btn-secondary" id="eodPrint" data-i18n="Print">Print</button>`);
+    `<button type="button" class="btn" id="eodSave" data-i18n="Save">Save</button><button type="button" class="btn btn-secondary" id="eodPdf" data-i18n="Download PDF">Download PDF</button><button type="button" class="btn btn-secondary" data-close-modal data-i18n="Close">Close</button><button type="button" class="btn btn-secondary" id="eodPrint" data-i18n="Print">Print</button>`);
   const input = document.getElementById("eodCounted");
   input.addEventListener("input", () => {
     updateEodDiscrepancy(summary);
@@ -192,6 +192,7 @@ function openEndOfDay(date = now(), options = {}) {
     } catch (error) {
       return;
     }
+    document.getElementById("dailyReportSearch")?.dispatchEvent(new Event("input", { bubbles: true }));
     openEndOfDay(date, { currency });
     toast("Daily report saved", "success");
   });
@@ -201,6 +202,15 @@ function openEndOfDay(date = now(), options = {}) {
     try { window.print(); }
     catch (error) { console.error("Could not print daily report.", error); toast("Could not print daily report.", "error"); }
     finally { document.body.classList.remove("printing-end-of-day"); }
+  });
+  document.getElementById("eodPdf").addEventListener("click", () => {
+    if (!validCount()) return;
+    try {
+      downloadDailyReportPdf(summary, input.value === "" ? null : Number(input.value), !!snapshot && input.value === String(snapshot.countedCash ?? ""));
+    } catch (error) {
+      console.error("Could not download daily report PDF.", error);
+      toast("Could not download daily report PDF.", "error");
+    }
   });
   document.getElementById("eodTxForm")?.addEventListener("submit", (event) => {
     event.preventDefault();

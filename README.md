@@ -288,7 +288,11 @@ Data is stored in the browser's localStorage. The Expenses page provides icon-on
 to export a full JSON business backup and restore one after confirmation; restoring replaces
 all business data. The export includes all dates, not only the current day. Expenses are
 grouped by month; expand a month and then a day to see its records.
-End of Day shows a readable report and can print it or save a snapshot locally. Choose a date
+End of Day shows a readable report and can print it, download a PDF, or save a snapshot locally.
+Settings includes Daily Reports, where saved snapshots can be searched by date or currency,
+opened, and downloaded as PDFs. Reports remain in this browser and are included in business
+data backups. PDF pages are rendered as images so report text is not selectable; the bundled
+jsPDF 4.2.1 library is used to create the download. Choose a date
 and currency or a saved report to view it; amounts are never converted or added across
 currencies. Purchases, POS sales and expenses are recorded in USD. Refresh from current data to
 recalculate a report, and save again to replace that date and currency's snapshot. Counted cash
