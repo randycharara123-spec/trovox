@@ -306,15 +306,14 @@ button, input, select, textarea { font: inherit; }
 .purchase-tax input { min-height: 44px; }
 .settings-page { display: grid; gap: 16px; }
 .settings-page form, .settings-page .table-wrap { margin-block: 12px; }
-.settings-page .settings-methods { display: flex; flex-flow: row wrap; gap: 16px; }
-.settings-methods label { display: flex; align-items: center; gap: 6px; }
-.settings-methods input { width: auto; }
-.settings-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.settings-table input { min-width: 72px; max-width: 160px; }
+.settings-social { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-social a { text-decoration: none; }
+.settings-stars { display: flex; gap: 4px; }
+.settings-stars button { min-width: 44px; min-height: 44px; padding: 0; background: none; border: 1px solid var(--border); border-radius: 10px; color: var(--muted); font-size: 24px; cursor: pointer; }
+.settings-stars button.selected { color: #f5a623; border-color: #f5a623; }
 @media screen and (max-width: 760px) {
   .table-wrap > table.settings-table { min-width: 0; }
   .settings-table th, .settings-table td { padding-inline: 4px; overflow-wrap: break-word; }
-  .settings-table input { min-width: 56px; width: 100%; }
   .purchase-tax { width: 100%; }
 }
 .compact-action { flex: 0 0 auto; white-space: nowrap; }

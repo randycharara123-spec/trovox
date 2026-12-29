@@ -56,11 +56,8 @@ Administrators configure the system on the **Settings** page before going live.
 
 - **Tax rules:** named rates with a default for sales (cash sales, invoices, credit notes)
   and purchases. Defaults pre-fill new documents and can be changed on each one.
-- **Payment methods:** enable Card, Crypto and Bank transfer (Cash is always on) and record
-  the card terminal, bank account and wallet addresses shown on payment screens. Nothing
-  connects to a terminal, bank or wallet.
-- **Opening balances:** enter counted stock per location and what each customer owes.
-  **Start live operations** locks them.
+- **Connect & Rate:** follow Trovox on X and Instagram, and give a 1–5 star rating. The
+  rating is saved only in this browser.
 
 ## Run locally
 
@@ -166,7 +163,7 @@ until translated.
 - `js/storage.js` - sample data, persistence, and shared helpers
 - `js/auth.js` - local account setup and sign-in
 - `js/products.js` - product CRUD
-- `js/settings.js` - roles summary, tax rules, payment methods and opening balances
+- `js/settings.js` - roles summary, tax rules, social links and rating
 - `js/warehouse.js` - stock movements and warehouse overview
 - `js/invoices.js` - invoice creation and management
 - `js/receipts.js` - standalone receipt entry and history
