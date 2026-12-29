@@ -1016,6 +1016,40 @@ details[hidden], tbody tr[hidden] { display: none !important; }
 @media screen and (max-width: 760px) {
   body { font-size: 15px; }
   .content { padding: 12px 3% 24px; }
+  .topbar { padding: 8px 3%; }
+  .app-footer { padding: 10px 3%; }
+  .welcome-banner { padding: 14px; margin-bottom: 12px; }
+  .welcome-banner h2 { font-size: 20px; }
+  .cards-grid { gap: 10px; margin-bottom: 12px; }
+  .card:not(.dashboard-card) { padding: 12px; }
+  .overview-sparkline { margin-top: 10px; }
+  .overview-stock, .overview-filter { margin-bottom: 12px; }
+  .panel { margin-bottom: 12px; }
+  .panel-header { min-height: 48px; padding: 8px 12px; }
+  .panel-body, .monthly-performance .panel-body, .profile-panel .panel-body { padding: 12px; }
+  .settings-page { gap: 10px; }
+  .settings-page > .panel { margin-bottom: 0; }
+  .settings-page form, .settings-page .table-wrap { margin-block: 8px; }
+  .invoice-list .document-header { gap: 10px; padding: 10px 12px; }
+  .invoice-table .invoice-row { gap: 6px 10px; padding: 10px; }
+  .invoice-summary { padding: 12px; }
+  .pos-screen { padding: 10px; margin-bottom: 12px; }
+  .pos-screen .pos-header { margin-bottom: 10px; }
+  .pos-layout, .pos-main, .pos-summary { gap: 10px; }
+  .pos-summary { padding: 12px; }
+  .pos-cart tr { padding: 10px; }
+  .pos-mobilebar { margin-inline: -10px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .pr-screen { margin: 0; padding: 0; gap: 10px; }
+  .pr-title { font-size: 21px; }
+  .pr-form, .pr-panel, .pr-footer, .pr-meta, .pr-grid, .pr-pair, .pr-totals { gap: 10px; }
+  .pr-card { padding: 12px; }
+  .pr-panel legend { margin-bottom: 8px; }
+  .pr-screen input:not([type="radio"]):not([type="checkbox"]):not([type="hidden"]),
+  .pr-screen select, .pr-screen textarea, .pr-value { padding-block: 7px; }
+  .auth-screen { padding: 3%; }
+  .auth-card { width: min(400px, 100%); }
+  .auth-card form { gap: 10px; margin-top: 12px; }
+  .auth-card .resource-links { margin-top: 12px; }
   .modal-backdrop { padding: 2%; }
   .modal { max-height: 96vh; max-height: 96dvh; }
   .modal-header, .modal-footer { padding: 10px 12px; }
