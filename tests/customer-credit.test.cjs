@@ -149,7 +149,7 @@ test("customer form saves and edits contact, credit and business details", () =>
   const nameInput = { value: "", addEventListener(type, handler) { this[type] = handler; } };
   const results = { addEventListener(type, handler) { this[type] = handler; } };
   const form = {
-    data: { name: " New Customer ", phone: " 555-1234 ", location: " Downtown ", email: " new@example.com ", customerType: "Wholesale", creditLimit: "125.50", commercialBroadcast: " CB-123 ", financialNumber: " FIN-42 " },
+    data: { name: " New Customer ", phone: " 555-1234 ", location: " Downtown ", email: " new@example.com ", customerType: "Supplier", creditLimit: "125.50", commercialBroadcast: " CB-123 ", financialNumber: " FIN-42 " },
     elements: { allowCredit: { checked: true } },
     reportValidity() { return true; }, addEventListener(type, handler) { this[type] = handler; }
   };
@@ -173,6 +173,11 @@ test("customer form saves and edits contact, credit and business details", () =>
   }
   assert.equal((modalBody.match(/class="document-scan-button"/g) || []).length, 2);
   assert.match(modalBody, /name="customerType"/);
+  assert.match(modalBody, /data-i18n="Account ID">Account ID/);
+  assert.match(modalBody, /data-i18n="Account Name">Account Name/);
+  assert.match(modalBody, /class="search-field"><svg class="search-icon"/);
+  assert.match(modalBody, /data-i18n="Account Type">Account Type/);
+  for (const type of ["Wholesale", "Retail", "Supplier"]) assert.match(modalBody, new RegExp(`value="${type}"`));
   assert.match(modalBody, /name="creditLimit"/);
   assert.match(modalBody, /name="allowCredit" type="checkbox" role="switch"/);
   const generatedId = modalBody.match(/id="customerId" value="([^"]+)" readonly/)[1];
@@ -188,7 +193,8 @@ test("customer form saves and edits contact, credit and business details", () =>
   assert.equal(created.email, "new@example.com");
   assert.equal(created.commercialBroadcast, "CB-123");
   assert.equal(created.financialNumber, "FIN-42");
-  assert.equal(created.customerType, "Wholesale");
+  assert.equal(created.customerType, "Supplier");
+  assert.equal(context.validateDB(persisted).customers.at(-1).customerType, "Supplier");
   assert.equal(created.creditLimit, 125.5);
   assert.equal(created.allowCredit, true);
   edit.dataset.editCustomer = persisted.customers[0].id;
@@ -215,6 +221,60 @@ test("customer form saves and edits contact, credit and business details", () =>
   assert.equal(persisted.customers[0].financialNumber, "new-value");
 });
 
+test("supplier links survive backup and are protected during edits and deletion", () => {
+  const context = createContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/utilities.js"), "utf8"), context);
+  context.setupCustomerBusinessScan = () => {};
+  const edit = { dataset: {}, addEventListener(type, handler) { this[type] = handler; } };
+  const remove = { dataset: {}, addEventListener(type, handler) { this[type] = handler; } };
+  const element = () => ({ value: "", addEventListener(type, handler) { this[type] = handler; } });
+  const save = element(), input = element(), results = element(), add = element();
+  const form = { data: { name: "Renamed Supplier", phone: "123", location: "", email: "",
+    customerType: "Supplier", creditLimit: "", commercialBroadcast: "", financialNumber: "" },
+    elements: { allowCredit: { checked: false } }, reportValidity: () => true, addEventListener() {} };
+  const map = { customerForm: form, customerName: input, customerNameResults: results,
+    addCustomerBtn: add, saveCustomerBtn: save, customerContextMenu: element() };
+  context.document.getElementById = (id) => map[id];
+  context.FormData = class { constructor(value) { return Object.entries(value.data); } };
+  let saved; const messages = [];
+  context.localStorage.setItem = (_key, value) => { saved = JSON.parse(value); };
+  context.openModal = context.closeModal = context.navigate = () => {};
+  context.toast = (message) => messages.push(message);
+  const container = { innerHTML: "", querySelector() { return element(); }, querySelectorAll(selector) {
+    return selector === "[data-edit-customer]" ? [edit] : selector === "[data-delete-customer]" ? [remove] : [];
+  } };
+  vm.runInContext(`DB.customers[0].customerType = "Supplier";
+    DB.products[0].supplierAccountId = DB.customers[0].id;
+    DB.products[0].supplier = DB.customers[0].name;
+    recordPurchaseInvoice("PUR-1", "2026-03-10", [{productId: DB.products[0].id,
+      quantity: 1, packSize: 1, unitPrice: 1}], "Store", "Green Market");`, context);
+  edit.dataset.editCustomer = remove.dataset.deleteCustomer = vm.runInContext("DB.customers[0].id", context);
+  context.renderAccounts(container);
+  edit.click();
+  save.click();
+  assert.equal(saved.customers[0].name, "Renamed Supplier");
+  assert.equal(saved.products[0].supplier, "Renamed Supplier");
+  assert.equal(saved.products[0].supplierAccountId, saved.customers[0].id);
+  assert.equal(saved.transactions[0].supplierAccountId, saved.customers[0].id);
+  assert.equal(saved.transactions[0].vendor, "Green Market");
+  assert.equal(context.validateDB(JSON.parse(JSON.stringify(saved))).customers[0].customerType, "Supplier");
+  form.data.customerType = "Retail";
+  edit.click();
+  save.click();
+  assert.match(messages.at(-1), /Cannot change the type/);
+  assert.equal(vm.runInContext("DB.customers[0].customerType", context), "Supplier");
+  vm.runInContext("delete DB.products[0].supplierAccountId", context);
+  edit.click();
+  save.click();
+  assert.match(messages.at(-1), /Cannot change the type/);
+  assert.equal(vm.runInContext("DB.customers[0].customerType", context), "Supplier");
+  remove.click();
+  assert.match(messages.at(-1), /linked records/);
+  const invalid = JSON.parse(JSON.stringify(saved));
+  invalid.products[0].supplierAccountId = "missing";
+  assert.throws(() => context.validateDB(invalid), /Supplier account reference/);
+});
+
 test("customer name search opens an existing customer only after confirmation", () => {
   const context = createContext();
   context.setupCustomerBusinessScan = () => {};
@@ -239,10 +299,10 @@ test("customer name search opens an existing customer only after confirmation", 
   const customerId = vm.runInContext("DB.customers[0].id", context);
   const event = { target: { closest() { return { dataset: { customerMatch: customerId } }; } } };
   results.click(event);
-  assert.equal(modal.title, "Add customer");
+  assert.equal(modal.title, "Add Account");
   confirmed = true;
   results.click(event);
-  assert.equal(modal.title, "Edit customer");
+  assert.equal(modal.title, "Edit Account");
   assert.match(modal.body, /value="Green Market"/);
   assert.match(modal.body, new RegExp(`id="customerId" value="${customerId}" readonly`));
 });

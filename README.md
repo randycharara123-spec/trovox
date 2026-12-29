@@ -97,14 +97,14 @@ be inaccurate, including financial terms. Some text may fall back to English. Ch
 important information against English.
 The interface uses the bundled MIT-licensed i18next 25.8.18 library.
 
-## Customers
+## Accounts
 
 New customer IDs are generated sequentially starting at `CUS-1001`; existing IDs remain
 unchanged. Deleted IDs are not reused, and the next number is included in backups.
 Customer records can include a location,
-wholesale or retail type, credit limit, and credit permission. Deletion requires
-confirmation and is blocked for customers with linked invoices, quotations, credit
-notes, or receipts so their history remains accessible.
+Wholesale, Retail or Supplier type, credit limit, and credit permission. Deletion requires
+confirmation and is blocked for accounts with linked sales, products or purchases.
+Supplier accounts with linked records cannot change type.
 
 ## Information and support
 
@@ -231,8 +231,9 @@ cost, or invoice quantities. Piece margin uses cost per piece and retail price p
 carton margin uses cost per carton (box cost) and the calculated carton price. Margin is
 (selling price minus cost) divided by selling price, and is unavailable for zero selling
 price. Stock movements are recorded in pieces, not cartons. Products may optionally have
-a supplier name, with customer names offered as suggestions. Supplier names are independent
-text, not links to customer records. Existing customer-linked products display that customer's
+a supplier name, with account names offered as suggestions. An exact, case-insensitive
+match to a Supplier account links the product to that account; other names remain independent
+text. Renaming a linked supplier updates its products. Existing customer-linked products display that customer's
 name as the supplier until saved, at which point the customer link is removed. Leaving reorder
 level blank disables reorder alerts for that product. Existing categories, descriptions, and additional price tiers
 remain in backups even though they are no longer editable in the product form. The camera
@@ -252,7 +253,7 @@ sent invoices require credit permission and a limit, and cannot push the custome
 balance above that limit. Draft and paid invoices do not add unpaid credit exposure.
 Existing customers must be configured before receiving sent invoices. Existing customer
 email addresses are retained and can still be edited; email can also be added during registration.
-Customer IDs are assigned automatically. The name field suggests existing customers;
+Account IDs are assigned automatically. The account name search suggests existing accounts;
 opening a match replaces the current form after confirmation. Business details may include
 an optional Commercial Broadcast and Financial Number. These settings are included in backups.
 Each business field has an inline scan icon for a photo of a single printed value using local OCR;
@@ -292,8 +293,10 @@ backups are exported separately from Expenses and include saved reports and othe
 but exclude staff logins, profiles, photos and local chat.
 Purchases has its own page above Product catalogue. Its optional invoice-number scan icon reads
 an image locally and can prefill the editable invoice number and date without overwriting
-manually entered values. The optional supplier field accepts a name or an existing product
-supplier suggestion. Review the result and enter product lines manually. The OCR
+manually entered values. The supplier field accepts a name or an existing product or Supplier
+account suggestion. Exact matches to Supplier accounts are linked by ID; other names remain
+free text. Purchase records retain the supplier name recorded at the time of purchase.
+Review the result and enter product lines manually. The OCR
 engine and English model are downloaded on first use; the invoice image is not uploaded.
 OCR requires an internet connection for the initial download.
 Purchase invoices contain an invoice number and multiple product lines. Quantity is in
