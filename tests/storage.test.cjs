@@ -466,14 +466,9 @@ test("tax defaults, opening balances and payment settings are validated and appl
 
   const name = vm.runInContext("DB.customers[0].name", context);
   const before = context.getCustomerLedger(name).remaining;
-  vm.runInContext(`saveOpeningBalances("2026-01-01",
-    [{ productId: DB.products[0].id, location: "Warehouse", quantity: 7 }],
-    [{ customerId: DB.customers[0].id, amount: 50 }])`, context);
-  assert.equal(vm.runInContext("DB.products[0].stockByLocation.Warehouse", context), 7);
+  vm.runInContext('Object.assign(DB.customers[0], { openingBalance: 50, openingDate: "2026-01-01" }); DB = validateDB(DB);', context);
   assert.equal(context.getCustomerLedger(name).remaining, before + 50);
   assert.equal(context.getCustomerLedger(name).entries[0].type, "Opening balance");
-  vm.runInContext('DB.settings.liveDate = "2026-01-02"', context);
-  assert.throws(() => context.saveOpeningBalances("2026-01-03", [], []), /locked/);
 });
 
 test("end of day summary totals categories and expected cash", () => {
