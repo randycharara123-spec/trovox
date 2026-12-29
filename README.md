@@ -85,8 +85,8 @@ are loaded using fetch, which browsers commonly block for local files.
 On mobile screens, the header shows the Trovox brand beside the menu button. Use the
 menu button to toggle the sidebar. Select a page,
 tap outside the menu, or press Escape to close it.
-Mobile screens use compact spacing across dashboards, forms, and reports while retaining
-readable input text and touch-friendly modal buttons.
+Mobile screens use moderately compact spacing across dashboards, forms, and reports while
+retaining readable text and touch-friendly controls.
 
 ## Languages
 
