@@ -75,6 +75,9 @@ test("receipt form has the metadata, method tabs, four panels and footer without
     'id="paymentReceiptPrint"'].map((part) => html.indexOf(part));
   assert.ok(flow.every((index) => index >= 0));
   assert.deepEqual(flow, [...flow].sort((a, b) => a - b));
+  for (const id of ["paymentInvoiceSearch", "paymentCustomerSearch"]) {
+    assert.match(html, new RegExp(`<div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="${id}"`));
+  }
   assert.deepEqual([...html.matchAll(/name="paymentMethod" value="([^"]+)"/g)].map((match) => match[1]),
     ["Cash", "Card", "Crypto", "Bank transfer"]);
   for (const id of ["paymentCardNumber", "paymentCardExpiry", "paymentCardCvc"]) {

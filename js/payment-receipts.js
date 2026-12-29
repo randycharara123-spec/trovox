@@ -430,10 +430,10 @@ function renderPaymentReceipts(container) {
             <input id="paymentReceiptNumber" name="receiptNumber" value="${escapeHTML(nextDocumentNumber("RCT", DB.receipts))}" readonly></div>
           <div class="field"><label for="paymentInvoiceSearch" data-i18n="Invoice number">Invoice number</label>
             <input id="paymentInvoice" name="invoiceId" type="hidden">
-            <input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div>
+            <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentInvoiceSearch" name="invoiceNumber" type="search" required autocomplete="off" placeholder="Search invoice number or customer" data-i18n-placeholder="Search invoice number or customer" aria-describedby="paymentInvoiceSearchStatus paymentAllocationStatus"></div></div>
           <div class="field"><label for="paymentCustomerSearch" data-i18n="Customer">Customer</label>
             <input id="paymentCustomerAccount" name="customerId" type="hidden">
-            <input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required>
+            <div class="search-field"><svg class="search-icon" aria-hidden="true" focusable="false"><use href="resource-icons.svg#search"></use></svg><input id="paymentCustomerSearch" type="search" autocomplete="off" placeholder="Search customer name or ID" data-i18n-placeholder="Search customer name or ID" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="paymentCustomerResults" aria-describedby="paymentCustomerSearchStatus" required></div>
             <div id="paymentCustomerResults" class="receipt-product-results" role="listbox" aria-label="Search customers" data-i18n-aria-label="Search customers" hidden></div>
             <span id="paymentCustomerSearchStatus" class="muted" role="status"></span></div>
           <div class="field"><label for="invoicePaymentDate" data-i18n="Date">Date</label><input id="invoicePaymentDate" name="date" type="date" value="${now()}" required></div>
