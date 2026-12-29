@@ -800,6 +800,11 @@ textarea { min-height: 90px; resize: vertical; }
 .document-form .document-cell-label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
 .document-form :is(.invoice-line-number, .credit-line-number) { display: inline-grid; place-items: center; min-width: 32px; min-height: 32px; padding: 4px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); font-weight: 700; }
 .document-form .invoice-section > .btn { min-height: 44px; width: 100%; }
+@media screen and (max-width: 760px) {
+  .document-form .invoice-details :is(.document-customer, .document-wide) { grid-column: 1 / -1; }
+  .document-form .invoice-details .document-date { grid-column: 1; }
+  .document-form .invoice-details input[type="date"] { width: 100%; min-width: 0; }
+}
 .modal:has(#invoiceForm, #creditForm) { width: min(1280px, 100%); }
 @media screen and (min-width: 1024px) {
   :is(#invoiceForm, #creditForm) .invoice-details .form-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 12px; }

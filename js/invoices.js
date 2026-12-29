@@ -336,11 +336,11 @@ function editInvoice(id = "") {
         ${documentSectionHeading("invoiceHeaderTitle", "Invoice details", "01")}
         <div class="form-grid form-grid-3">
           ${documentCustomerField("invoiceCustomer", "customerNames")}
-          <div class="field"><label for="invoiceCustomerEmail" data-i18n="Customer email">Customer email</label><input id="invoiceCustomerEmail" name="customerEmail" type="email"></div>
+          <div class="field document-wide"><label for="invoiceCustomerEmail" data-i18n="Customer email">Customer email</label><input id="invoiceCustomerEmail" name="customerEmail" type="email"></div>
           <div class="field"><label for="invoiceCustomerPhone" data-i18n="Customer phone">Customer phone</label><input id="invoiceCustomerPhone" name="customerPhone" type="tel"></div>
           <div class="field"><label for="invoiceNumber" data-i18n="Invoice number">Invoice number</label><input id="invoiceNumber" name="number" value="${nextDocumentNumber("INV", DB.invoices)}" required></div>
           <div class="field"><label for="invoiceCurrency" data-i18n="Currency">Currency</label><select id="invoiceCurrency" name="currency">${SUPPORTED_CURRENCIES.map((currency) => `<option value="${currency}" ${currency === "USD" ? "selected" : ""}>${currency}</option>`).join("")}</select></div>
-          <div class="field"><label for="invoiceDate" data-i18n="Date">Date</label><input id="invoiceDate" name="date" type="date" value="${now()}" required></div>
+          <div class="field document-date"><label for="invoiceDate" data-i18n="Date">Date</label><input id="invoiceDate" name="date" type="date" value="${now()}" required></div>
           <div class="field"><label for="invoiceDueDate" data-i18n="Due date">Due date</label><input id="invoiceDueDate" name="dueDate" type="date"></div>
           <div class="field"><label for="invoiceStatus" data-i18n="Status">Status</label><select id="invoiceStatus" name="status"><option value="Draft" data-i18n="Draft">Draft</option><option value="Sent" data-i18n="Sent">Sent</option><option value="Paid" data-i18n="Paid">Paid</option></select></div>
           <div class="field"><label for="invoicePriceType" data-i18n="Price type">Price type</label><select id="invoicePriceType" name="priceType"><option value="Standard" data-i18n="Standard">Standard</option></select></div>

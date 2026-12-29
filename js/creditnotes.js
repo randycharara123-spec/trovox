@@ -171,8 +171,8 @@ function editCreditNote(id = "") {
         ${documentCustomerField("creditCustomer", "creditCustomerNames")}
         <div class="field"><label for="creditNumber" data-i18n="Number">Number</label><input id="creditNumber" name="number" value="${escapeHTML(nextDocumentNumber("CN", DB.creditNotes))}" required></div>
         <div class="field"><label for="creditDate" data-i18n="Date">Date</label><input id="creditDate" name="date" type="date" value="${now()}" required></div>
-        <div class="field"><label for="creditInvoice" data-i18n="Invoice">Invoice</label><select id="creditInvoice"><option value="" data-i18n="No invoice">No invoice</option>${invoices.map((invoice) => `<option value="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</option>`).join("")}</select></div>
-        <div class="field"><label for="creditReason" data-i18n="Reason">Reason</label><input id="creditReason" name="reason"></div>
+        <div class="field document-wide"><label for="creditInvoice" data-i18n="Invoice">Invoice</label><select id="creditInvoice"><option value="" data-i18n="No invoice">No invoice</option>${invoices.map((invoice) => `<option value="${escapeHTML(invoice.id)}">${escapeHTML(invoice.number)} — ${escapeHTML(invoice.customer)}</option>`).join("")}</select></div>
+        <div class="field document-wide"><label for="creditReason" data-i18n="Reason">Reason</label><input id="creditReason" name="reason"></div>
       </div>
       <label><input id="creditRestock" name="restock" type="checkbox" checked> <span data-i18n="Return items to stock">Return items to stock</span></label>
       <p class="muted" data-i18n="Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.">Saved credit notes restock catalog products. Untick for price-only or damaged-goods credits. Linked credits cannot exceed the remaining invoice quantities or value.</p>
