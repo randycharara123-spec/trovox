@@ -621,6 +621,25 @@ test("invoice summary applies discount before tax, rounding amounts to cents", (
   });
 });
 
+test("inclusive invoice totals retain the gross price and validate their stored tax", () => {
+  const context = createContext();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../js/invoices.js"), "utf8"), context);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.invoiceTotals([{ price: 111, qty: 1 }], 0, 11, true))),
+    { itemsTotal: 111, discount: 0, tax: 11, total: 111 });
+  assert.deepEqual(JSON.parse(JSON.stringify(context.invoiceTotals([{ price: 111, qty: 1 }], 10, 11, true))),
+    { itemsTotal: 111, discount: 11.1, tax: 9.9, total: 99.9 });
+  assert.equal(context.invoiceTotals([{ price: 111, qty: 1 }], 0, 11).total, 123.21);
+  const db = context.sampleDB();
+  Object.assign(db.invoices[0], { taxInclusive: true, taxRate: 11, discountRate: 0, taxAmount: 11, total: 111 });
+  db.invoices[0].items[0].price = 111;
+  db.invoices[0].items[0].qty = 1;
+  const restored = context.validateDB(JSON.parse(JSON.stringify(db)));
+  assert.equal(restored.invoices[0].taxInclusive, true);
+  assert.equal(context.getFinancialSummary(() => true, restored).sales, 100);
+  db.invoices[0].taxAmount = 10;
+  assert.throws(() => context.validateDB(db), /inclusive invoice/);
+});
+
 test("invoice details survive validation, old invoices remain readable, and tax is excluded from sales", () => {
   const context = createContext();
   const db = context.sampleDB();

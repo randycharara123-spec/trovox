@@ -68,6 +68,47 @@ test("linked partial credits allocate invoice rounding without over-crediting", 
   assert.equal(vm.runInContext("savedCreditTotals(DB.creditNotes[1])", context), null);
 });
 
+test("inclusive linked credits preserve original tax and allocate rounding across partial returns", () => {
+  const context = setup();
+  const result = vm.runInContext(`(() => {
+    const invoice = DB.invoices[0];
+    invoice.items = [{productId: DB.products[0].id, name: DB.products[0].name, qty: 3, price: 0.05, cost: 0}];
+    Object.assign(invoice, { discountRate: 0, taxRate: 11, taxInclusive: true, taxAmount: 0.01, total: 0.15 });
+    for (let i = 0; i < 3; i++) {
+      const note = buildCreditNote({number: "CN-I" + i, customer: invoice.customer, date: invoice.date, reason: ""},
+        [{...invoice.items[0], qty: 1, invoiceLine: 0}], invoice.id);
+      DB.creditNotes.push(note);
+    }
+    const restored = validateDB(JSON.parse(JSON.stringify(DB)));
+    return { notes: restored.creditNotes, net: restored.creditNotes.map(creditNoteNet),
+      totals: DB.creditNotes.map(savedCreditTotals) };
+  })()`, context);
+  assert.deepEqual(Array.from(result.notes, (note) => note.amount), [0.05, 0.05, 0.05]);
+  assert.deepEqual(Array.from(result.notes, (note) => note.taxAmount), [0, 0.01, 0]);
+  assert.deepEqual(Array.from(result.net), [0.05, 0.04, 0.05]);
+  assert.deepEqual(Array.from(result.totals, (totals) => totals.tax), [0, 0.01, 0]);
+  assert.throws(() => vm.runInContext("DB.creditNotes[1].taxAmount = 0; validateDB(DB)", context), /linked credit note/);
+  assert.throws(() => vm.runInContext("delete DB.creditNotes[1].taxAmount; validateDB(DB)", context), /requires items and tax/);
+});
+
+test("credits against legacy tax-exclusive invoices keep their original calculation", () => {
+  const context = setup();
+  const result = vm.runInContext(`(() => {
+    const invoice = DB.invoices[0];
+    invoice.items[0].price = 111;
+    invoice.items[0].qty = 1;
+    Object.assign(invoice, { discountRate: 0, taxRate: 11, taxAmount: 12.21, total: 123.21 });
+    DB.settings = validateSettings({ taxRules: [{ id: "vat", name: "VAT", rate: 20 }], salesTaxId: "vat" });
+    const note = buildCreditNote({number: "CN-OLD", customer: invoice.customer, date: invoice.date, reason: ""},
+      [{...invoice.items[0], invoiceLine: 0}], invoice.id);
+    DB.creditNotes.push(note);
+    return validateDB(JSON.parse(JSON.stringify(DB))).creditNotes[0];
+  })()`, context);
+  assert.equal(result.amount, 123.21);
+  assert.equal(result.taxRate, 11);
+  assert.equal(result.taxInclusive, undefined);
+});
+
 test("standalone credit notes retain editable amounts and legacy notes remain valid", () => {
   const context = setup();
   const result = vm.runInContext(`(() => {
@@ -184,7 +225,7 @@ test("credit note print validates and prints the current form without saving", (
   const context = setup();
   const elements = {};
   const element = (id) => elements[id] ||= {
-    textContent: "", addEventListener(type, handler) { this[type] = handler; }
+    textContent: "", setAttribute() {}, addEventListener(type, handler) { this[type] = handler; }
   };
   const fields = {
     ".credit-name": { value: "Service" }, ".credit-qty": { value: "1" },
@@ -225,16 +266,16 @@ test("credit note print validates and prints the current form without saving", (
   assert.equal(printed, null);
   fields[".credit-price"].value = "10";
   element("printCreditBtn").click();
-  assert.equal(printed.note.amount, 9.45);
+  assert.equal(printed.note.amount, 9);
   assert.equal(printed.totals.discount, 1);
-  assert.equal(printed.totals.tax, 0.45);
+  assert.equal(printed.totals.tax, 0.43);
   assert.equal(vm.runInContext("DB.creditNotes.length", context), count);
 });
 
 test("invoice selector links, restores cancelled choices, and unlinks without losing items", () => {
   const context = setup(), elements = {};
   const element = (id) => elements[id] ||= {
-    value: "", addEventListener(type, handler) { this[type] = handler; }
+    value: "", setAttribute() {}, addEventListener(type, handler) { this[type] = handler; }
   };
   const field = (value = "") => ({ value, addEventListener() {} });
   const form = element("creditForm");

@@ -124,7 +124,7 @@ function salesDocumentMarkup(type, data, totals, total) {
       <div class="sales-document-bottom"><dl class="sales-document-totals">
         ${row("Subtotal", totals ? amount(totals.itemsTotal) : label("Unavailable"))}
         ${totals && (data.discountRate || totals.discount) ? row("Discount", `${escapeHTML(data.discountRate || 0)}% &minus; ${amount(totals.discount)}`) : ""}
-        ${row("Tax", totals ? `${escapeHTML(data.taxRate || 0)}% &plus; ${amount(totals.tax)}` : label("Unavailable"))}
+        ${row(data.taxInclusive ? "Tax included" : "Tax", totals ? `${escapeHTML(data.taxRate || 0)}% ${data.taxInclusive ? "" : "&plus; "}${amount(totals.tax)}` : label("Unavailable"))}
         <div class="sales-document-total"><dt>${label("Total")}</dt><dd>${amount(total)}</dd></div>
       </dl></div>
       <div class="sales-document-signature"><span>${label("Authorized signature")}</span></div>
@@ -135,16 +135,12 @@ function salesDocumentMarkup(type, data, totals, total) {
 
 function savedInvoiceTotals(invoice) {
   if (!invoice.items.length) return null;
-  const totals = invoiceTotals(invoice.items, invoice.discountRate || 0, invoice.taxRate || 0);
+  const totals = invoiceTotals(invoice.items, invoice.discountRate || 0, invoice.taxRate || 0, invoice.taxInclusive);
   return Math.round(totals.total * 100) === Math.round(invoice.total * 100) ? totals : null;
 }
 
-function invoiceTotals(items, discountRate, taxRate) {
-  const itemsCents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.qty, 0);
-  const discountCents = Math.round(itemsCents * discountRate / 100);
-  const taxCents = Math.round((itemsCents - discountCents) * taxRate / 100);
-  return { itemsTotal: itemsCents / 100, discount: discountCents / 100,
-    tax: taxCents / 100, total: (itemsCents - discountCents + taxCents) / 100 };
+function invoiceTotals(items, discountRate, taxRate, inclusive = false) {
+  return salesDocumentTotals(items, discountRate, taxRate, inclusive);
 }
 
 function invoiceStockQuantities(lines) {
@@ -333,6 +329,7 @@ function editInvoice(id = "") {
     toast("A product in this draft no longer exists.", "error");
     return;
   }
+  const inclusive = draft ? draft.taxInclusive === true : true;
   openModal("New invoice", `
     <form id="invoiceForm" class="document-form" data-explicit-save>
       <section id="invoiceDetailsTab" class="invoice-section invoice-details" aria-labelledby="invoiceHeaderTitle">
@@ -363,7 +360,7 @@ function editInvoice(id = "") {
         <div class="document-summary">
             <div class="field"><label data-i18n="Items Total">Items Total</label><strong id="invoiceItemsTotal"></strong></div>
             <div class="field"><label for="invoiceDiscount" data-i18n="Discount (%)">Discount (%)</label><input id="invoiceDiscount" name="discountRate" type="number" min="0" max="100" step=".01" value="0" required><span id="invoiceDiscountAmount"></span></div>
-            <div class="field"><label for="invoiceTax" data-i18n="Tax (%)">Tax (%)</label><input id="invoiceTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" required><span id="invoiceTaxAmount"></span></div>
+            <div class="field"><label for="invoiceTax" data-i18n="${inclusive ? "Tax included (%)" : "Tax (%)"}">${inclusive ? "Tax included (%)" : "Tax (%)"}</label><input id="invoiceTax" name="taxRate" type="number" min="0" max="100" step=".01" value="${taxRate("sales")}" required><span id="invoiceTaxAmount"></span></div>
             <div class="field"><label data-i18n="Invoice total">Invoice total</label><strong id="invoiceTotal"></strong></div>
         </div>
         <p class="muted" data-i18n="Discount is applied first; tax is calculated on the discounted total.">Discount is applied first; tax is calculated on the discounted total.</p>
@@ -405,27 +402,29 @@ function editInvoice(id = "") {
   const update = () => {
     const currency = form.elements.currency?.value || "USD";
     const lines = items();
+    const tax = Number(form.elements.taxRate.value);
+    const validTax = Number.isFinite(tax) && tax >= 0 && tax <= 100 ? tax : 0;
     rows.querySelectorAll("tr").forEach((row, index) => {
       const { product, qty, price, location } = lines[index];
       row.querySelector(".invoice-line-number").textContent = index + 1;
       const valid = product && Number.isSafeInteger(qty) && qty > 0 && Number.isFinite(price) && price >= 0;
       const validCost = valid && product.costCurrency === currency;
       const total = valid ? Math.round(price * 100) * qty / 100 : 0;
-      const win = valid ? Math.round((price - product.cost) * qty * 100) / 100 : 0;
+      const net = valid && inclusive ? total - invoiceTotals([{ price, qty }], 0, validTax, true).tax : total;
+      const win = validCost ? Math.round((net - product.cost * qty) * 100) / 100 : 0;
       row.querySelector(".invoice-stock").textContent = product ? productStockAt(product, location) : "—";
       row.querySelector(".invoice-line-total").textContent = valid ? money(total, currency) : "—";
       row.querySelector(".invoice-win").textContent = validCost ? money(win, currency) : "—";
-      row.querySelector(".invoice-win-percent").textContent = validCost && total ? `${(win / total * 100).toFixed(2)}%` : "—";
+      row.querySelector(".invoice-win-percent").textContent = validCost && net ? `${(win / net * 100).toFixed(2)}%` : "—";
       row.querySelector(".invoice-remove").disabled = lines.length === 1;
     });
     const validLines = lines.filter(({ product, qty, price }) => product && Number.isSafeInteger(qty) && qty > 0 && Number.isFinite(price) && price >= 0);
     const discount = Number(form.elements.discountRate.value);
-    const tax = Number(form.elements.taxRate.value);
     const totals = invoiceTotals(validLines, Number.isFinite(discount) && discount >= 0 && discount <= 100 ? discount : 0,
-      Number.isFinite(tax) && tax >= 0 && tax <= 100 ? tax : 0);
+      validTax, inclusive);
     document.getElementById("invoiceItemsTotal").textContent = money(totals.itemsTotal, currency);
     document.getElementById("invoiceDiscountAmount").textContent = `− ${money(totals.discount, currency)}`;
-    document.getElementById("invoiceTaxAmount").textContent = `+ ${money(totals.tax, currency)}`;
+    document.getElementById("invoiceTaxAmount").textContent = `${inclusive ? "" : "+ "}${money(totals.tax, currency)}`;
     document.getElementById("invoiceTotal").textContent = money(totals.total, currency);
     updateCreditStatus(totals.total);
   };
@@ -524,7 +523,7 @@ function editInvoice(id = "") {
       toast("Choose valid products, prices, and whole-number quantities.", "error");
       return;
     }
-    const totals = invoiceTotals(lines, Number(data.discountRate), Number(data.taxRate));
+    const totals = invoiceTotals(lines, Number(data.discountRate), Number(data.taxRate), inclusive);
     if (!Number.isSafeInteger(Math.round(totals.itemsTotal * 100)) || !Number.isSafeInteger(Math.round(totals.total * 100))) {
       toast("Invoice total is outside the supported range.", "error");
       return;
@@ -545,7 +544,7 @@ function editInvoice(id = "") {
     const invoice = {
       id: draft?.id || uid("INV"), number, customer, customerEmail: data.customerEmail.trim(), customerPhone: data.customerPhone.trim(),
       currency: data.currency || "USD", priceType: data.priceType, date: data.date, dueDate: data.dueDate, status: data.status,
-      discountRate: Number(data.discountRate), taxRate: Number(data.taxRate), taxAmount: totals.tax,
+      discountRate: Number(data.discountRate), taxRate: Number(data.taxRate), taxAmount: totals.tax, taxInclusive: inclusive,
       items: lines.map(({ product, qty, price, location }) => ({ productId: product.id, name: product.name, qty, price, cost: product.cost, ...(product.costCurrency ? { costCurrency: product.costCurrency } : {}), location })),
       total: totals.total
     };

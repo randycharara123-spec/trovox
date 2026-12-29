@@ -59,8 +59,8 @@ function renderSettings(container) {
         <div class="field full"><div><button class="btn btn-sm" type="submit" data-i18n="Add tax rule">Add tax rule</button></div></div>
       </form>
       <div class="form-grid">${select("salesTaxId", "Default sales tax", settings.salesTaxId)}${select("purchaseTaxId", "Default purchase tax", settings.purchaseTaxId)}</div>
-      <p class="muted">${text("Default rates are calculated automatically on new sales and purchases. Saved documents keep their own rate.")}</p>`)}
-    ${panel("Connect & Rate", `<div class="settings-social">${SOCIAL_LINKS.map(([label, url, icon]) => `<a class="btn btn-secondary btn-sm" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${label}" data-i18n-aria-label="${label}" title="${label}" data-i18n-title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icon}</svg></a>`).join("")}</div>
+      <p class="muted">${text("New sales prices include tax. Purchase tax is added to the price. Saved documents keep their original tax calculation.")}</p>`)}
+    ${panel("Connect & Rate", `<div class="settings-social">${SOCIAL_LINKS.map(([label, url, icon], index) => `<a class="btn btn-secondary btn-sm" data-brand="${index === 0 ? "x" : "instagram"}" href="${url}" target="_blank" rel="noopener noreferrer" aria-label="${label}" data-i18n-aria-label="${label}" title="${label}" data-i18n-title="${label}"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${icon}</svg></a>`).join("")}</div>
       <p id="ratingLabel">${text("Rate Trovox")}</p>
       <div class="settings-stars" role="group" aria-labelledby="ratingLabel">${[1, 2, 3, 4, 5].map((value) => `<button type="button" data-rating="${value}" class="${value <= rating ? "selected" : ""}" aria-pressed="${value === rating}" aria-label="${value} / 5">★</button>`).join("")}</div>
       <p class="muted" id="ratingThanks" role="status">${rating ? text("Thank you for your rating!") : ""}</p>

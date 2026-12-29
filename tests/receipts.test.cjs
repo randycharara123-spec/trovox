@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function setup() {
+function setup(settings) {
   const elements = {};
   const element = (id) => elements[id] ||= {
     value: "", innerHTML: "", textContent: "",
@@ -47,6 +47,10 @@ function setup() {
     DB.customers[0].allowCredit = true;
     DB.customers[0].creditLimit = 100;
   `, context);
+  if (settings) {
+    context.testSettings = settings;
+    vm.runInContext("DB.settings = validateSettings(testSettings)", context);
+  }
   context.renderReceipts(container);
   const customerId = vm.runInContext("DB.customers[0].id", context);
   element("receiptForm").data = { customer: customerId, paymentMethod: "Cash" };
@@ -376,24 +380,54 @@ test("quantities are limited to total stock and split across locations", () => {
   assert.deepEqual(f.saved.products[0].stockByLocation, { Store: 0, Warehouse: 0 });
 });
 
-test("sales tax is added to the total but excluded from revenue", () => {
+test("sales tax is included in the total and excluded from revenue", () => {
   const f = setup();
   f.scan("00123");
   f.element("receiptTaxRate").value = "7.5";
   f.element("receiptTaxRate").input();
-  assert.equal(f.element("receiptSubtotal").textContent, "$24.00");
-  assert.equal(f.element("receiptTax").textContent, "$1.80");
-  assert.equal(f.element("receiptMobileTotal").textContent, "$25.80");
+  assert.equal(f.element("receiptSubtotal").textContent, "$22.33");
+  assert.equal(f.element("receiptTax").textContent, "$1.67");
+  assert.equal(f.element("receiptMobileTotal").textContent, "$24.00");
   f.submit();
   const receipt = f.saved.receipts[0];
-  assert.deepEqual([receipt.amount, receipt.taxRate, receipt.taxAmount], [25.8, 7.5, 1.8]);
-  assert.match(f.context.formatReceipt(receipt), /Tax \(7\.5%\): \$1\.80/);
-  assert.equal(f.context.getFinancialSummary().sales, 24);
-  assert.equal(f.context.summarizeDay(f.saved, receipt.date).expectedCash, 25.8);
+  assert.deepEqual([receipt.amount, receipt.taxRate, receipt.taxAmount, receipt.taxInclusive], [24, 7.5, 1.67, true]);
+  assert.match(f.context.formatReceipt(receipt), /Tax included \(7\.5%\): \$1\.67/);
+  assert.equal(f.context.getFinancialSummary().sales, 22.33);
+  assert.equal(f.context.summarizeDay(f.saved, receipt.date).expectedCash, 24);
   const backup = JSON.parse(JSON.stringify(f.saved));
-  assert.equal(f.context.validateDB(backup).receipts[0].taxAmount, 1.8);
+  assert.equal(f.context.validateDB(backup).receipts[0].taxAmount, 1.67);
   backup.receipts[0].taxAmount = 1;
   assert.throws(() => f.context.validateDB(backup), /tax/);
+  delete backup.receipts[0].taxInclusive;
+  backup.receipts[0].amount = 25.8;
+  backup.receipts[0].taxAmount = 1.8;
+  assert.equal(f.context.validateDB(backup).receipts[0].amount, 25.8);
+});
+
+test("configured sales tax defaults to an inclusive cash sale", () => {
+  const f = setup({ taxRules: [{ id: "vat", name: "VAT", rate: 11 }], salesTaxId: "vat" });
+  assert.match(f.container.innerHTML, /id="receiptTaxRate"[^>]*value="11"/);
+  vm.runInContext("DB.products[0].price = 111", f.context);
+  f.element("receiptTaxRate").value = "11";
+  f.scan("00123");
+  f.submit();
+  assert.deepEqual([f.saved.receipts[0].amount, f.saved.receipts[0].taxAmount], [111, 11]);
+  assert.equal(f.context.getFinancialSummary().sales, 100);
+  assert.equal(f.context.summarizeDay(f.saved, f.saved.receipts[0].date).expectedCash, 111);
+});
+
+test("cash returns reverse the inclusive total and net revenue", () => {
+  const f = setup({ taxRules: [{ id: "vat", name: "VAT", rate: 11 }], salesTaxId: "vat" });
+  vm.runInContext("DB.products[0].price = 111", f.context);
+  f.element("receiptTaxRate").value = "11";
+  f.mode("return");
+  f.scan("00123");
+  f.submit();
+  const receipt = f.saved.receipts[0];
+  assert.deepEqual([receipt.kind, receipt.amount, receipt.taxAmount], ["return", 111, 11]);
+  assert.equal(f.context.validateDB(JSON.parse(JSON.stringify(f.saved))).receipts[0].taxAmount, 11);
+  assert.equal(f.context.getFinancialSummary().sales, -100);
+  assert.equal(f.context.summarizeDay(f.saved, receipt.date).expectedCash, -111);
 });
 
 test("crypto sales record the network and only suggest the address used on it", () => {
