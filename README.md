@@ -51,8 +51,11 @@ Administrators configure the system on the **Settings** page before going live.
 | Role | Access |
 | --- | --- |
 | Administrator | Everything, including settings, staff accounts and end of day |
-| Cashier | Cash sales, invoices, payment receipts and customer accounts |
+| Cashier | Cash sales and customer accounts |
 | Warehouse Keeper | Warehouse stock and the product catalogue |
+
+Cashiers cannot open the profile, invoice or payment receipt pages, create account
+payments from Cash Sales, or use account-menu actions for restricted pages.
 
 - **Tax rules:** named rates with a default for sales (cash sales, invoices, credit notes)
   and purchases. Defaults pre-fill new documents and can be changed on each one.
@@ -63,7 +66,7 @@ Administrators configure the system on the **Settings** page before going live.
 
 Use **Dark Mode** or **Light Mode** in the sidebar to switch the shared theme for pages and dialogs. The choice is saved in this browser; the default is light. The sidebar's **Receipt Book** opens the Payment Receipt page.
 
-The interface uses navy-purple accents in both themes; light borders mirror dark-mode contrast, and the dashboard uses gradient borders in both modes. The dark dashboard and navigation blend deep navy, electric blue and purple. Every list section header has the same search bar,
+The interface uses navy-purple accents in both themes; light borders mirror dark-mode contrast, tables have outlined boundaries and contrasting headers, and the dashboard uses gradient borders in both modes. The dark dashboard and navigation blend deep navy, electric blue and purple. Every list section header has the same search bar,
 which filters the records shown under it.
 
 The project has no build step or package installation. Serve the repository root with Python:

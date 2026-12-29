@@ -400,6 +400,34 @@ test("unauthenticated navigation does not render private application pages", () 
     location: { hash: "" }
   });
 
+  test("cashier navigation is limited to cash sales and customer accounts", () => {
+    const links = ["receipt", "accounts", "invoices", "paymentreceipts"].map((tab) => ({
+      dataset: { tab }, classList: { toggle() {} }, addEventListener() {}
+    }));
+    const elements = { salesMenu: {}, endOfDayBtn: {}, pageTitle: {}, topbarActions: {}, content: {}, dashboardLanguage: {}, headerProfile: {} };
+    const rendered = [];
+    const restricted = () => { throw new Error("Restricted page rendered"); };
+    const context = vm.createContext({
+      AUTHENTICATED: true, AUTH_ROLE: "cashier", allowedTabs: () => ["receipt", "accounts"],
+      document: { querySelectorAll: () => links, getElementById: (id) => elements[id], addEventListener() {} },
+      window: { addEventListener() {} }, location: { hash: "" },
+      renderReceipts: () => rendered.push("receipt"), renderAccounts: () => rendered.push("accounts"),
+      renderProducts: restricted, renderWarehouse: restricted, renderInvoices: restricted, renderPaymentReceipts: restricted,
+      renderQuotations: restricted, renderCreditNotes: restricted, renderUtilities: restricted, renderPurchases: restricted
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, "js/app.js"), "utf8"), context);
+    context.updateOverviewProfile = () => {};
+    for (const tab of ["invoices", "paymentreceipts", "profile"]) {
+      context.navigate(tab);
+      assert.equal(context.location.hash, "receipt");
+    }
+    assert.deepEqual(links.map((link) => link.hidden), [false, false, true, true]);
+    assert.equal(elements.headerProfile.hidden, true);
+    context.navigate("accounts");
+    assert.equal(context.location.hash, "accounts");
+    assert.deepEqual(rendered, ["receipt", "receipt", "receipt", "accounts"]);
+  });
+
   test("warehouse keeper is redirected from financial pages and sees only inventory navigation", () => {
     const links = ["dashboard", "accounts", "products", "purchases", "warehouse", "invoices"].map((tab) => ({
       dataset: { tab }, classList: { toggle() {} }, addEventListener() {}

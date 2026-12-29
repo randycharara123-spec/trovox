@@ -1,6 +1,6 @@
 const ROLE_PERMISSIONS = [
   ["Administrator", "Everything, including settings, staff accounts and end of day"],
-  ["Cashier", "Cash sales, invoices, payment receipts and customer accounts"],
+  ["Cashier", "Cash sales and customer accounts"],
   ["Warehouse Keeper", "Warehouse stock and the product catalogue"]
 ];
 

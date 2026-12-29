@@ -102,6 +102,14 @@ test("light borders match dark border contrast and dashboard gradient styling", 
   assert.match(css, /:root:not\(\[data-theme="dark"\]\).*\.dashboard-card:focus-visible\s*\{[^}]*outline:/);
 });
 
+test("table outlines and header contrast use shared theme tokens", () => {
+  const css = read("css/style.css");
+  assert.match(css, /\.table-wrap\s*\{[^}]*border:\s*1px solid var\(--border\)[^}]*border-radius:\s*8px/);
+  assert.match(css, /\.table-wrap thead th\s*\{[^}]*background:\s*var\(--bg-soft\)[^}]*border-bottom-color:\s*var\(--border-strong\)/);
+  assert.match(css, /\.panel-header\s*\{[^}]*border-bottom:\s*1px solid var\(--border-strong\)/);
+  assert.match(css, /\.modal-header\s*\{[^}]*border-bottom-color:\s*var\(--border-strong\)/);
+});
+
 function setupTheme(initial, unavailable = false) {
   const saved = new Map(initial ? [["trovox-theme", initial]] : []);
   const events = {}, windowEvents = {}, messages = [];

@@ -80,6 +80,20 @@ test("cash sales layout puts invoice details before the scannable search and car
   assert.match(f.element("receiptItems").innerHTML, /class="empty" data-i18n="No items yet"/);
 });
 
+test("cashier cannot create or view payment receipts from cash sales", () => {
+  const f = setup();
+  f.context.allowedTabs = () => ["receipt", "accounts"];
+  vm.runInContext(`DB.receipts.push(
+    {id: "payment-1", number: "PAY-SECRET", kind: "manualPayment", amount: 10, paymentMethod: "Cash"},
+    {id: "sale-1", number: "SALE-VISIBLE", kind: "sale", amount: 5, paymentMethod: "Cash", items: []});`, f.context);
+  f.context.renderReceipts(f.container);
+  assert.doesNotMatch(f.container.innerHTML, /accountPaymentForm|PAY-SECRET/);
+  assert.match(f.container.innerHTML, /SALE-VISIBLE/);
+  const count = vm.runInContext("DB.receipts.length", f.context);
+  f.payment();
+  assert.equal(vm.runInContext("DB.receipts.length", f.context), count);
+});
+
 test("cash sale numbers avoid existing invoice references and are assigned at save", () => {
   const f = setup();
   f.scan("00123");

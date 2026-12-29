@@ -493,6 +493,17 @@ test("purchase form adds and removes lines and recalculates pack totals", () => 
   assert.match(purchaseFormHTML, /id="purchaseLocation" name="location"/);
   assert.match(purchaseFormHTML, /id="purchaseTotal"/);
   assert.match(purchaseFormHTML, /id="purchaseDate"[^>]*required/);
+  const referenceRow = purchaseFormHTML.match(/<div class="purchase-reference-row">([\s\S]*?)<section class="purchase-items-card"/)[1];
+  assert.deepEqual(["purchaseInvoiceNumber", "purchaseVendor", "purchaseLocation", "purchaseDate"]
+    .map((id) => referenceRow.indexOf(`id="${id}"`)), [
+      referenceRow.indexOf('id="purchaseInvoiceNumber"'), referenceRow.indexOf('id="purchaseVendor"'),
+      referenceRow.indexOf('id="purchaseLocation"'), referenceRow.indexOf('id="purchaseDate"')
+    ].sort((a, b) => a - b));
+  assert.ok(["purchaseInvoiceNumber", "purchaseVendor", "purchaseLocation", "purchaseDate"]
+    .every((id) => referenceRow.includes(`id="${id}"`)));
+  const css = fs.readFileSync(path.join(__dirname, "../css/style.css"), "utf8");
+  assert.match(css, /\.purchase-reference-row\s*\{[^}]*grid-template-columns:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /\.record-purchase-form\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   getElement("purchaseLocation").value = "Warehouse";
   assert.equal(getElement("purchaseLocation").value, "Warehouse");
   getElement("purchaseLocation").value = "Store";

@@ -202,14 +202,19 @@ function renderAccounts(container) {
     form.addEventListener("submit",(event)=>{event.preventDefault();save();});
     document.getElementById("saveCustomerBtn").addEventListener("click",save);
   };
+  const canOpenAction = (action) => {
+    const tab = { invoice: "invoices", return: "creditnotes", receipt: "paymentreceipts" }[action];
+    const allowed = typeof allowedTabs === "function" ? allowedTabs() : null;
+    return !tab || !allowed || allowed.includes(tab);
+  };
   container.innerHTML=`<div class="panel"><div class="panel-header"><h2 data-i18n="Customer accounts">Customer accounts</h2><div class="search-toolbar"><button class="btn compact-action" id="addCustomerBtn" title="Add customer" data-i18n-title="Add customer"><span aria-hidden="true">+</span><span class="compact-action-label" data-i18n="Add customer">Add customer</span></button><div class="search-row">${sectionSearchMarkup("customerSearch", "Search customer name")}</div></div></div><div class="panel-body"><p class="muted" data-i18n="Issued (sent or paid) invoices debit the account on the invoice date. Receipts, paid invoices, and credit notes credit it. Drafts are excluded.">Issued (sent or paid) invoices debit the account on the invoice date. Receipts, paid invoices, and credit notes credit it. Drafts are excluded.</p><div class="table-wrap"><table class="customer-table"><thead><tr><th data-i18n="Customer ID">Customer ID</th><th data-i18n="Name">Name</th><th data-i18n="Email">Email</th><th data-i18n="Phone">Phone</th><th data-i18n="Location">Location</th><th class="text-right" data-i18n="Debit">Debit</th><th class="text-right" data-i18n="Credit">Credit</th><th class="text-right" data-i18n="Amount paid">Amount paid</th><th class="text-right" data-i18n="Remaining balance">Remaining balance</th><th></th></tr></thead><tbody>
   ${DB.customers.map((c)=>{const totals=customerCurrencies(c.name).map(currency=>({currency, ledger:getCustomerLedger(c.name,currency)})); const values=(field)=>totals.map(({currency,ledger})=>`${escapeHTML(currency)} ${money(ledger[field],currency)}`).join("<br>"); return `<tr data-customer-id="${escapeHTML(c.id)}" data-customer-name="${escapeHTML(c.name)}"><td>${escapeHTML(c.id)}</td><td><strong>${escapeHTML(c.name)}</strong></td><td>${escapeHTML(c.email)}</td><td>${escapeHTML(c.phone)}</td><td>${escapeHTML(c.location)}</td><td class="text-right">${values("debit")}</td><td class="text-right">${values("credit")}</td><td class="text-right">${values("amountPaid")}</td><td class="text-right">${values("remaining")}</td><td class="text-right"><div class="customer-actions"><button type="button" class="btn btn-secondary btn-sm btn-icon" data-edit-customer="${escapeHTML(c.id)}" aria-label="Edit" data-i18n-aria-label="Edit" title="Edit" data-i18n-title="Edit"><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg#edit"></use></svg></button><button class="btn btn-secondary btn-sm" type="button" data-customer-menu="${escapeHTML(c.id)}" aria-haspopup="menu" data-i18n="Actions">Actions</button><button type="button" class="btn btn-secondary btn-sm btn-icon btn-icon-delete" data-delete-customer="${escapeHTML(c.id)}" aria-label="Delete" data-i18n-aria-label="Delete" title="Delete" data-i18n-title="Delete"><svg aria-hidden="true" focusable="false"><use href="resource-icons.svg#delete"></use></svg></button></div></td></tr>`;}).join("")}
   <tr id="customerSearchEmpty" ${DB.customers.length ? "hidden" : ""}><td colspan="10" class="empty" data-i18n="No customers found">No customers found</td></tr></tbody></table></div></div></div>
   <div id="customerContextMenu" class="customer-context-menu" role="menu" aria-label="Customer actions" data-i18n-aria-label="Customer actions" hidden>
     <button type="button" role="menuitem" data-customer-action="statement" data-i18n="Statement">Statement</button>
-    <button type="button" role="menuitem" data-customer-action="invoice" data-i18n="New Invoice">New Invoice</button>
-    <button type="button" role="menuitem" data-customer-action="return" data-i18n="New Return Sales">New Return Sales</button>
-    <button type="button" role="menuitem" data-customer-action="receipt" data-i18n="Receipt">Receipt</button>
+    ${canOpenAction("invoice") ? '<button type="button" role="menuitem" data-customer-action="invoice" data-i18n="New Invoice">New Invoice</button>' : ""}
+    ${canOpenAction("return") ? '<button type="button" role="menuitem" data-customer-action="return" data-i18n="New Return Sales">New Return Sales</button>' : ""}
+    ${canOpenAction("receipt") ? '<button type="button" role="menuitem" data-customer-action="receipt" data-i18n="Receipt">Receipt</button>' : ""}
   </div>`;
   const menu = document.getElementById("customerContextMenu");
   const showMenu = (id, x, y) => {
@@ -241,6 +246,7 @@ function renderAccounts(container) {
   menu.addEventListener("click", (event) => {
     const button = event.target.closest("[data-customer-action]");
     if (!button) return;
+    if (!canOpenAction(button.dataset.customerAction)) { closeCustomerContextMenu(); return; }
     const customer = DB.customers.find((item) => item.id === menu.dataset.customerId);
     closeCustomerContextMenu();
     if (!customer) { toast("Customer not found.", "error"); return; }
