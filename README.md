@@ -446,7 +446,8 @@ node --test tests/storage.test.cjs
 
 ## Customer accounts
 
-Customers have a name, phone, and optional email. Each account shows Debit, Credit,
+Customers have a required name and phone, and an optional email. Use Save and confirm
+to create an account. Each account shows Debit, Credit,
 Amount paid, and Remaining balance, calculated from records rather than stored. Sent or
 paid invoices debit the account on the invoice date; sale receipts debit it, while cash
 sale receipts, account payments, paid invoices and credit notes also credit it. Linked

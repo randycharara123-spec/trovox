@@ -145,7 +145,7 @@ function renderAccounts(container) {
         <div id="customerNameResults" class="receipt-product-results" aria-label="Matching accounts" data-i18n-aria-label="Matching accounts" hidden></div></div>
       <div class="field"><label for="customerPhone" data-i18n="Phone Number">Phone Number</label><input id="customerPhone" name="phone" type="tel" value="${escapeHTML(customer?.phone || "")}" required></div>
       <div class="field"><label for="customerLocation" data-i18n="Location">Location</label><input id="customerLocation" name="location" value="${escapeHTML(customer?.location || "")}"></div>
-      <div class="field"><label for="customerEmail" data-i18n="Email">Email</label><input id="customerEmail" name="email" type="email" value="${escapeHTML(customer?.email || "")}"></div>
+      <div class="field"><label for="customerEmail"><span data-i18n="Email">Email</span> <span data-i18n="(optional)">(optional)</span></label><input id="customerEmail" name="email" type="email" value="${escapeHTML(customer?.email || "")}"></div>
       <div class="field"><label for="customerType" data-i18n="Account Type">Account Type</label><select id="customerType" name="customerType">
         <option value="" data-i18n="Select account type">Select account type</option>
         <option value="Wholesale" ${customer?.customerType==="Wholesale"?"selected":""} data-i18n="Wholesale">Wholesale</option>
@@ -179,7 +179,7 @@ function renderAccounts(container) {
       toast("Customer ID number exceeds the supported range.","error");return;
     }
     const customerId=customer?.id || `ACC-${DB.nextCustomerIdNumber}`;
-    openModal(customer ? "Edit Account" : "Add Account",customerForm(customer,customerId),`<button class="btn" id="saveCustomerBtn" data-i18n="Save">Save</button><button class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
+    openModal(customer ? "Edit Account" : "Add Account",customerForm(customer,customerId),`<button type="submit" form="customerForm" class="btn" id="saveCustomerBtn" data-i18n="Save">Save</button><button type="button" class="btn btn-secondary" data-close-modal data-i18n="Cancel">Cancel</button>`);
     const form=document.getElementById("customerForm");
     setupCustomerBusinessScan(form);
     const name=document.getElementById("customerName");
@@ -210,7 +210,6 @@ function renderAccounts(container) {
       saveCustomer(form,current,customerId);
     };
     form.addEventListener("submit",(event)=>{event.preventDefault();save();});
-    document.getElementById("saveCustomerBtn").addEventListener("click",save);
   };
   const canOpenAction = (action) => {
     const tab = { invoice: "invoices", return: "creditnotes", receipt: "paymentreceipts" }[action];
