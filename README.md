@@ -379,6 +379,9 @@ These legacy unlinked payments require a typed signature, which is not verified,
 change invoice status.
 
 Under Sales, **Receipt Book** searches current unpaid, sent invoices by number or customer as you type.
+An unfinished receipt remains in memory when switching views, including a selected attachment,
+until it is saved or cancelled. It is not retained after a page reload or sign-out. Card details
+such as the full card number, expiry, and CVC remain in memory only and are never saved.
 The next receipt number is shown beside the invoice search and assigned automatically.
 Search and select a customer by name or account ID in the customer field.
 If another receipt changes the next number while the form is open, review the updated number

@@ -12,6 +12,7 @@ function setup() {
     setAttribute(name, value) { this.attrs[name] = value; },
     removeAttribute(name) { delete this.attrs[name]; },
     setCustomValidity(value) { this.validationMessage = value; },
+    replaceWith(value) { elements[id] = value; },
     select() {},
     reportValidity() { return true; }
   };
@@ -50,6 +51,7 @@ function setup() {
   const invoiceId = vm.runInContext("DB.invoices[0].id", context);
   const customerId = vm.runInContext("DB.customers[0].id", context);
   const form = element("invoicePaymentForm");
+  form.querySelector = (selector) => element(selector.slice(1));
   form.data = {
     receiptNumber: "RCT-1001", invoiceId, invoiceNumber: "INV-1001", customerId, date: "2026-03-02", amount: "20.00", paymentMethod: "Cash",
     bankName: "Example Bank", bankAccount: "123", bankReference: "Transfer 1", clearingDate: "2026-03-03", signature: " Jane "
@@ -231,6 +233,64 @@ test("invoice search filters by number or customer and clears stale selections",
   search.input();
   assert.match(f.element("paymentInvoiceResults").innerHTML, /INV-1001/);
   assert.doesNotMatch(f.element("paymentInvoiceResults").innerHTML, /INV-2000/);
+});
+
+test("unfinished receipt survives rerender and invalidates an invoice no longer payable", () => {
+  const f = setup();
+  const search = f.element("paymentInvoiceSearch");
+  search.value = "INV-1001";
+  search.input();
+  f.element("invoicePaymentAmount").value = "20";
+  f.element("paymentNotes").value = "Keep these notes";
+  const attachment = { name: "transfer.png" };
+  f.element("paymentBankAttachment").files = [attachment];
+  f.context.renderPaymentReceipts(f.container);
+  assert.equal(f.element("invoicePaymentForm"), f.form);
+  assert.equal(search.value, "INV-1001");
+  assert.equal(f.element("paymentInvoice").value, f.invoiceId);
+  assert.equal(f.element("invoicePaymentAmount").value, "20");
+  assert.equal(f.element("paymentNotes").value, "Keep these notes");
+  assert.equal(f.element("paymentBankAttachment").files[0], attachment);
+
+  vm.runInContext('DB.invoices[0].status = "Paid"', f.context);
+  f.context.renderPaymentReceipts(f.container);
+  assert.equal(f.element("paymentInvoice").value, "");
+  assert.equal(search.value, "INV-1001");
+  assert.equal(f.element("paymentNotes").value, "Keep these notes");
+  assert.match(f.element("paymentAllocationStatus").textContent, /matching unpaid invoice/);
+});
+
+test("cancelling or successfully saving discards the receipt draft", () => {
+  for (const action of ["cancel", "save"]) {
+    const f = setup();
+    if (action === "cancel") f.element("paymentCancel").click();
+    else f.submit();
+    assert.equal(vm.runInContext("paymentReceiptDraft", f.context), null);
+  }
+});
+
+test("navigating away while an attachment is read keeps the draft without saving", async () => {
+  const f = setup();
+  let reader;
+  f.context.FileReader = class {
+    constructor() { reader = this; }
+    readAsDataURL() {}
+  };
+  f.form.data.paymentMethod = "Bank transfer";
+  f.element("paymentBankAttachment").files = [{ type: "image/png", size: 3 }];
+  f.submit("print");
+  const getElement = f.context.document.getElementById;
+  f.context.document.getElementById = (id) => id === "invoicePaymentForm" ? null : getElement(id);
+  reader.result = "data:image/png;base64,YWJj";
+  reader.onload();
+  await new Promise(setImmediate);
+  assert.equal(f.saved, undefined);
+  assert.equal(f.form.inert, false);
+  assert.match(f.messages.at(-1), /not saved/);
+  f.context.document.getElementById = getElement;
+  f.context.renderPaymentReceipts(f.container);
+  assert.equal(f.element("invoicePaymentForm"), f.form);
+  assert.equal(f.element("paymentBankAttachment").files.length, 1);
 });
 
 test("invoice search displays live, selectable matches including exact-number prefixes", () => {
