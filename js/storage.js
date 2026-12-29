@@ -202,7 +202,8 @@ function validateDB(value) {
         id: text(p, "id"), sku: text(p, "sku", false), name: text(p, "name"), category: text(p, "category", false),
         location, cost: number(p, "cost"), price: number(p, "price"),
         stock, stockByLocation, reorder: p.reorder == null ? null : number(p, "reorder", { integer: true }),
-        customerId: text(p, "customerId", false), supplier: text(p, "supplier", false)
+        customerId: text(p, "customerId", false), supplier: text(p, "supplier", false),
+        ...(p.supplierAccountId != null && p.supplierAccountId !== "" ? { supplierAccountId: text(p, "supplierAccountId") } : {})
       };
     }),
     stockMoves: records("stockMoves", (m) => {
@@ -503,7 +504,7 @@ function validateDB(value) {
     }),
     customers: records("customers", (c) => {
       const customerType = c.customerType == null ? "" : c.customerType;
-      if (!["", "Wholesale", "Retail"].includes(customerType)) throw new Error(`Invalid customer type in ${c.id || "backup"}.`);
+      if (!["", "Wholesale", "Retail", "Supplier"].includes(customerType)) throw new Error(`Invalid customer type in ${c.id || "backup"}.`);
       if (c.allowCredit != null && typeof c.allowCredit !== "boolean") throw new Error(`Invalid allow credit value in ${c.id || "backup"}.`);
       const creditLimit = c.creditLimit == null ? null : number(c, "creditLimit");
       if (creditLimit !== null && (!Number.isSafeInteger(Math.round(creditLimit * 100)) ||
@@ -528,6 +529,10 @@ function validateDB(value) {
         note: text(t, "note", false), productId: text(t, "productId", false),
         quantity: t.quantity == null ? null : number(t, "quantity", { integer: true, minimum: 1 })
       };
+      if (t.supplierAccountId != null) {
+        if (t.type !== "Purchase" || !t.items) throw new Error("Invalid purchase supplier account.");
+        transaction.supplierAccountId = text(t, "supplierAccountId");
+      }
       if (t.status != null) {
         if (t.type === "Return Sale" || !PURCHASE_STATUSES.includes(t.status)) {
           throw new Error(`Invalid purchase status in ${t.id || "backup"}.`);
@@ -752,6 +757,10 @@ function validateDB(value) {
   if (normalized.products.some((product) => product.customerId && !normalized.customers.some((customer) => customer.id === product.customerId))) {
     throw new Error("Product references a customer that does not exist.");
   }
+  if ([...normalized.products, ...normalized.transactions].some((record) => record.supplierAccountId &&
+      !normalized.customers.some((customer) => customer.id === record.supplierAccountId && customer.customerType === "Supplier"))) {
+    throw new Error("Supplier account reference does not match a supplier.");
+  }
   if (normalized.receipts.some((receipt) => (receipt.kind === "sale" || receipt.kind === "return") &&
     !(receipt.paymentMethod !== "Credit" && receipt.customerId === "" && receipt.customer === "") &&
     !normalized.customers.some((customer) =>
@@ -935,6 +944,11 @@ function bindSectionSearch(input, rows, noMatches) {
 }
 function isClearedPayment(receipt) {
   return !receipt.transferStatus || receipt.transferStatus === "Cleared";
+}
+function findSupplierAccount(name, db = DB) {
+  const key = String(name).trim().toLowerCase();
+  return key ? db.customers.find((account) => account.customerType === "Supplier" &&
+    account.name.trim().toLowerCase() === key) : undefined;
 }
 function invoiceBalanceCents(invoice, db = DB) {
   if (invoice.status === "Paid" && !db.receipts.some((receipt) => receipt.kind === "invoicePayment" && receipt.invoiceId === invoice.id && isClearedPayment(receipt))) return 0;

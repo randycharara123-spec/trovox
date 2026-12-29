@@ -174,6 +174,7 @@ function editProduct(product) {
     data.packSize = data.packSize === "" ? null : Number(data.packSize);
     data.boxCost = data.boxCost === "" ? null : Number(data.boxCost);
     data.barcode = data.barcode.trim(); data.supplier = data.supplier.trim();
+    data.supplierAccountId = findSupplierAccount(data.supplier)?.id || "";
     data.name = data.name.trim();
     if (!data.name) {
       toast("Product name is required.", "error");

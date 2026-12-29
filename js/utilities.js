@@ -159,7 +159,8 @@ function renderUtilities(container, page = "expenses") {
       return;
     }
     const initialDate = now();
-    const suppliers = [...new Map(DB.products.map((product) => (product.supplier || "").trim())
+    const suppliers = [...new Map([...DB.customers.filter((account) => account.customerType === "Supplier").map((account) => account.name),
+      ...DB.products.map((product) => product.supplier || "")].map((name) => name.trim())
       .filter(Boolean).map((name) => [name.toLowerCase(), name])).values()].sort((a, b) => a.localeCompare(b));
     openModal("Record purchase", `<form id="purchaseForm" class="record-purchase-form" data-explicit-save>
       <input id="purchaseInvoiceImage" type="file" accept="image/*" capture="environment" class="hidden">
@@ -400,8 +401,7 @@ function renderUtilities(container, page = "expenses") {
         vendorInput.focus();
         return;
       }
-      const supplier = DB.customers.find((customer) =>
-        customer.name.trim().toLowerCase() === data.vendor.toLowerCase());
+      const supplier = findSupplierAccount(data.vendor);
       supplierIdInput.value = supplier?.id || "";
       const lines = [...items.querySelectorAll("tr")].map((row) => ({
         productId: row.querySelector('[name="productId"]').value,
@@ -441,7 +441,7 @@ function renderUtilities(container, page = "expenses") {
       };
       const previous = JSON.parse(JSON.stringify(DB));
       try {
-        recordPurchaseInvoice(data.invoiceNumber, data.date, lines, data.location, data.vendor, Number(data.taxRate) || 0);
+        recordPurchaseInvoice(data.invoiceNumber, data.date, lines, data.location, data.vendor, Number(data.taxRate) || 0, supplierIdInput.value);
         saveDB();
       } catch (error) {
         DB = previous;
@@ -602,12 +602,14 @@ function purchaseLineHTML() {
   </tr>`;
 }
 
-function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", vendor = "", rate = 0) {
+function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", vendor = "", rate = 0, supplierAccountId = "") {
   if (!Number.isFinite(rate) || rate < 0 || rate > 100) throw new Error("Tax rate must be between 0 and 100.");
   if (!invoiceNumber || !invoiceNumber.trim()) throw new Error("Invoice number is required.");
   if (!date) throw new Error("Date is required.");
   if (!PRODUCT_LOCATIONS.includes(location)) throw new Error("Choose a valid receiving location.");
   if (typeof vendor !== "string" || vendor.length > 200) throw new Error("Enter a valid vendor name.");
+  if (!supplierAccountId) supplierAccountId = findSupplierAccount(vendor)?.id || "";
+  if (supplierAccountId && findSupplierAccount(vendor)?.id !== supplierAccountId) throw new Error("Supplier account does not match the supplier name.");
   if (!Array.isArray(lines) || !lines.length) throw new Error("A purchase needs at least one item.");
   let totalCents = 0;
   const stockByProduct = new Map();
@@ -636,7 +638,8 @@ function recordPurchaseInvoice(invoiceNumber, date, lines, location = "Store", v
   const taxCents = Math.round(totalCents * rate / 100);
   DB.transactions.push({ id: uid("TX"), date, type: "Purchase", amount: (totalCents + taxCents) / 100,
     ...(rate ? { taxRate: rate, taxAmount: taxCents / 100 } : {}),
-    note: "", invoiceNumber: invoiceNumber.trim(), vendor: vendor.trim(), location, items, status: "Completed" });
+    note: "", invoiceNumber: invoiceNumber.trim(), vendor: vendor.trim(),
+    ...(supplierAccountId ? { supplierAccountId } : {}), location, items, status: "Completed" });
 }
 
 let invoiceOCRPromise;
