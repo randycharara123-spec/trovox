@@ -183,10 +183,10 @@ test("invoice and credit note row actions open the correct saved record", () => 
   const invoiceId = vm.runInContext("DB.invoices[0].id", context);
   const button = (dataset) => ({ dataset, addEventListener(type, handler) { this[type] = handler; } });
   const invoiceView = button({ viewInvoice: invoiceId }), invoicePrint = button({ printInvoice: invoiceId });
-  const creditView = button({ creditDetails: "new" }), creditPrint = button({ printCredit: "new" }), legacyPrint = button({ printCredit: "legacy" });
+  const creditView = button({ creditDetails: "new" }), legacyView = button({ creditDetails: "legacy" }), creditPrint = button({ printCredit: "new" }), legacyPrint = button({ printCredit: "legacy" });
   const buttons = {
     "[data-view-invoice]": [invoiceView], "[data-print-invoice]": [invoicePrint],
-    "[data-credit-details]": [creditView], "[data-print-credit]": [creditPrint, legacyPrint]
+    "[data-credit-details]": [creditView, legacyView], "[data-print-credit]": [creditPrint, legacyPrint]
   };
   const container = { innerHTML: "", querySelectorAll: (selector) => buttons[selector] || [], querySelector() { return null; } };
   let modal, printed;
@@ -200,13 +200,23 @@ test("invoice and credit note row actions open the correct saved record", () => 
   assert.match(modal.body, /&lt;Customer&gt;/);
   assert.match(modal.body, /Rice 5kg/);
   assert.match(modal.body, /\$96\.00/);
+  assert.match(modal.body, /sales-document-header[\s\S]*Invoice/);
+  assert.match(modal.body, /Delivery to/);
+  assert.doesNotMatch(modal.body, /Ship to|Shipping/);
   invoicePrint.click();
   assert.equal(printed.id, invoiceId);
   context.renderCreditNotes(container);
   assert.match(container.innerHTML, /data-print-credit="legacy"/);
-  assert.doesNotMatch(container.innerHTML, /data-credit-details="legacy"/);
+  assert.match(container.innerHTML, /data-credit-details="legacy"/);
   creditView.click();
   assert.equal(modal.title, "NEW");
+  assert.match(modal.body, /sales-document-header[\s\S]*Credit note/);
+  assert.match(modal.body, /Service/);
+  legacyView.click();
+  assert.equal(modal.title, "OLD");
+  assert.match(modal.body, /No line item details available/);
+  assert.match(modal.body, /\$4\.00/);
+  assert.match(modal.body, /Unavailable/);
   creditPrint.click();
   assert.equal(printed.note.id, "new");
   assert.equal(printed.totals.total, 10);

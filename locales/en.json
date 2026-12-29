@@ -792,5 +792,22 @@
   "Select account type": "Select account type",
   "Search or enter an account name": "Search or enter an account name",
   "Search account name": "Search account name",
-  "Matching accounts": "Matching accounts"
+  "Matching accounts": "Matching accounts",
+  "Delivery to": "Delivery to",
+  "Not specified": "Not specified",
+  "Company details": "Company details",
+  "Company name": "Company name",
+  "Address": "Address",
+  "Contact": "Contact",
+  "Document #": "Document #",
+  "Issue date": "Issue date",
+  "P.O. #": "P.O. #",
+  "Unit price": "Unit price",
+  "Line items": "Line items",
+  "Unavailable": "Unavailable",
+  "No line item details available": "No line item details available",
+  "Authorized signature": "Authorized signature",
+  "Terms & conditions": "Terms & conditions",
+  "Payment instructions": "Payment instructions",
+  "Could not load document print styling.": "Could not load document print styling."
 }
