@@ -63,7 +63,7 @@ Administrators configure the system on the **Settings** page before going live.
 
 Use **Dark Mode** or **Light Mode** in the sidebar to switch the shared theme for pages and dialogs. The choice is saved in this browser; the default is light. The sidebar's **Receipt Book** opens the Payment Receipt page.
 
-The interface uses navy-purple accents in both themes; the dark dashboard and navigation blend deep navy, electric blue and purple. Every list section header has the same search bar,
+The interface uses navy-purple accents in both themes; light borders mirror dark-mode contrast, and the dashboard uses gradient borders in both modes. The dark dashboard and navigation blend deep navy, electric blue and purple. Every list section header has the same search bar,
 which filters the records shown under it.
 
 The project has no build step or package installation. Serve the repository root with Python:
