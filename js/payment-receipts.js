@@ -1,6 +1,7 @@
 const PAYMENT_METHODS = [["Cash", "Cash"], ["Card", "Card"], ["Crypto", "Crypto"], ["Bank transfer", "Bank Transfer"]];
 const CRYPTO_ASSETS = [["USDT", "₮"], ["USDC", "$"], ["BTC", "₿"], ["ETH", "Ξ"]];
 const TRANSFER_RAILS = ["ACH", "Wire", "SEPA", "Local Transfer"];
+let paymentReceiptDraft = null;
 
 function paymentReceiptFields(receipt) {
   const invoice = receipt.invoiceId ? DB.invoices.find((entry) => entry.id === receipt.invoiceId) : null;
@@ -309,7 +310,7 @@ function paymentMethodPanels() {
 }
 
 function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) {
-  const element = (id) => document.getElementById(id);
+  const element = (id) => form.querySelector(`#${id}`);
   const cardNumber = element("paymentCardNumber"), expiry = element("paymentCardExpiry");
   const network = element("paymentCryptoNetwork"), address = element("paymentCryptoAddress");
   const rateField = element("paymentCryptoRate"), cryptoAmount = element("paymentCryptoAmount"), qr = element("paymentQRCode");
@@ -418,6 +419,9 @@ function setupPaymentMethodInputs(form, getAmount, getCurrency, onMethodChange) 
 }
 
 function renderPaymentReceipts(container) {
+  const draftKey = `${activeDBKey}:${typeof AUTH_ACCOUNT_ID === "undefined" ? "" : AUTH_ACCOUNT_ID}`;
+  if (paymentReceiptDraft && paymentReceiptDraft.key !== draftKey) paymentReceiptDraft = null;
+  const draft = paymentReceiptDraft;
   const availableInvoices = () => DB.invoices.filter((invoice) => invoice.status === "Sent" && invoiceBalanceCents(invoice) > 0);
   const receipts = DB.receipts.filter((receipt) => receipt.kind !== "sale" && receipt.kind !== "return").slice().reverse();
   container.innerHTML = `
@@ -484,6 +488,12 @@ function renderPaymentReceipts(container) {
     </section></div><div id="paymentReceiptPrint" class="payment-receipt-print"></div>`;
 
   bindSectionSearch(document.getElementById("paymentHistorySearch"), container.querySelectorAll?.("#paymentHistoryTable tbody tr") || [], document.getElementById("paymentHistoryNoMatches"));
+  bindPaymentReceiptHistory(container);
+  if (draft) {
+    document.getElementById("invoicePaymentForm").replaceWith(draft.form);
+    draft.refresh();
+    return;
+  }
   const form = document.getElementById("invoicePaymentForm");
   const select = document.getElementById("paymentInvoice");
   const search = document.getElementById("paymentInvoiceSearch");
@@ -710,7 +720,10 @@ function renderPaymentReceipts(container) {
     closeCustomerResults();
   });
   amount.addEventListener("input", update);
-  document.getElementById("paymentCancel").addEventListener("click", () => navigate("paymentreceipts"));
+  document.getElementById("paymentCancel").addEventListener("click", () => {
+    paymentReceiptDraft = null;
+    navigate("paymentreceipts");
+  });
   let saving = false;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -726,7 +739,13 @@ function renderPaymentReceipts(container) {
     saving = true;
     if (file) {
       form.inert = true;
-      readPaymentAttachment(file).then((attachment) => savePayment({ ...data, attachment }, shouldPrint))
+      readPaymentAttachment(file).then((attachment) => {
+        if (document.getElementById("invoicePaymentForm") !== form || paymentReceiptDraft?.key !== draftKey) {
+          toast("Receipt was not saved. Return to the form and save again.", "error");
+          return;
+        }
+        savePayment({ ...data, attachment }, shouldPrint);
+      })
         .catch((error) => toast(`Receipt could not be saved: ${error.message}`, "error"))
         .finally(() => { saving = false; form.inert = false; });
     } else {
@@ -752,6 +771,7 @@ function renderPaymentReceipts(container) {
       toast(`Receipt could not be saved: ${error.message}`, "error");
       return;
     }
+    paymentReceiptDraft = null;
     if (shouldPrint) {
       try { printPaymentReceipt(receipt); }
       catch (error) {
@@ -764,6 +784,23 @@ function renderPaymentReceipts(container) {
     navigate("paymentreceipts");
     toast("Receipt saved", "success");
   }
+  paymentReceiptDraft = {
+    key: draftKey,
+    form,
+    refresh() {
+      const customer = DB.customers.find((entry) => entry.id === customerSelect.value);
+      const invoice = availableInvoices().find((entry) => entry.id === select.value);
+      if (select.value && (!invoice || !sameCustomer(customer, invoice) ||
+          invoice.number.trim().toLowerCase() !== search.value.trim().toLowerCase())) select.value = "";
+      customerSearch.setCustomValidity(customer ? "" : uiTranslate("Select customer"));
+      closeInvoiceResults();
+      closeCustomerResults();
+      update();
+    }
+  };
+}
+
+function bindPaymentReceiptHistory(container) {
   container.querySelectorAll("[data-transfer-status]").forEach((button) => button.addEventListener("click", () => {
     if (button.dataset.transferStatus === "Cleared") askTransferClearingDate(button.dataset.transferId);
     else if (updateTransferStatus(button.dataset.transferId, button.dataset.transferStatus)) navigate("paymentreceipts");
