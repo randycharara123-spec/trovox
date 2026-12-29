@@ -39,6 +39,31 @@ test("dark accent keeps primary controls and indicators distinguishable", () => 
   assert.ok(contrast(value("primary-dark"), panel) >= 3, "focus ring against panels");
 });
 
+test("dark dashboard gradient keeps text and financial figures readable across its surface", () => {
+  const css = read("css/style.css");
+  const dark = css.match(/:root\[data-theme="dark"\]\s*\{([^}]*)\}/s)[1];
+  const value = (name) => dark.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))[1];
+  const gradient = css.match(/--dashboard-surface:\s*linear-gradient\(([^;]+)\);/)[1];
+  const stops = [...gradient.matchAll(/#[0-9a-f]{6}/gi)].map(([hex]) =>
+    [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16)));
+  assert.equal(stops.length, 3);
+  const luminance = (rgb) => rgb.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  const textColors = ["text", "muted", "financial-positive", "financial-negative"].map((name) =>
+    [1, 3, 5].map((index) => parseInt(value(name).slice(index, index + 2), 16)));
+  for (let segment = 0; segment < stops.length - 1; segment++) {
+    for (let step = 0; step <= 100; step++) {
+      const surface = stops[segment].map((channel, index) => channel + (stops[segment + 1][index] - channel) * step / 100);
+      for (const text of textColors) {
+        const [low, high] = [luminance(surface), luminance(text)].sort((a, b) => a - b);
+        assert.ok((high + 0.05) / (low + 0.05) >= 4.5, "dashboard text contrasts with gradient");
+      }
+    }
+  }
+});
+
 function setupTheme(initial, unavailable = false) {
   const saved = new Map(initial ? [["trovox-theme", initial]] : []);
   const events = {}, windowEvents = {}, messages = [];

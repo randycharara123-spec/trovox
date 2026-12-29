@@ -46,9 +46,19 @@
   color-scheme: dark;
 }
 :root[data-theme="dark"] .topbar { background: rgba(19, 26, 46, .92); }
-:root[data-theme="dark"] :is(.welcome-banner, .dashboard-card, .monthly-performance) { background: linear-gradient(145deg, #18213a, #111a2d); border-color: #293653; }
-:root[data-theme="dark"] :is(.dashboard-card:hover, .dashboard-card:focus-visible) { border-color: var(--primary); }
-:root[data-theme="dark"] .monthly-performance .panel-header { border-color: #293653; }
+:root[data-theme="dark"] #content:has(> .welcome-banner) {
+  --dashboard-surface: linear-gradient(125deg, #0b1020 0%, #102957 52%, #392266 100%);
+  --dashboard-edge: linear-gradient(125deg, #24345b 0%, #318aff 52%, #8b5cf6 100%);
+}
+:root[data-theme="dark"] #content:has(> .welcome-banner) > :is(.welcome-banner, .panel),
+:root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card {
+  border: 1px solid transparent;
+  background: var(--dashboard-surface) padding-box, var(--dashboard-edge) border-box;
+}
+:root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card:hover { box-shadow: 0 0 0 2px var(--primary), var(--shadow); }
+:root[data-theme="dark"] #content:has(> .welcome-banner) .dashboard-card:focus-visible { outline: 2px solid #e6eaf5; outline-offset: 3px; }
+:root[data-theme="dark"] #content:has(> .welcome-banner) .panel-header { border-color: #334468; }
+:root[data-theme="dark"] #content:has(> .welcome-banner) .overview-sparkline { stroke: #60a5fa; }
 :root[data-theme="dark"] .monthly-figures tr[data-select-month]:hover { background: #202c46; }
 :root[data-theme="dark"] .month-invoice-breakdown { background: #0c1425; }
 :root[data-theme="dark"] .badge-red { background: rgba(248, 113, 113, .14); color: #f87171; }
