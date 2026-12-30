@@ -135,7 +135,7 @@ function renderDashboard(container, selectedYear = overviewMonthFilter ? Number(
   const profile = loadProfile();
   const username = (typeof profile.name === "string" && profile.name.trim()) ||
     (typeof AUTH_USERNAME === "string" ? AUTH_USERNAME.trim() : "");
-  container.innerHTML=`
+  container.innerHTML=`<div class="dashboard-overview">
     <section class="welcome-banner" aria-label="Overview" data-i18n-aria-label="Overview">
       ${username ? `<h2 data-i18n="Welcome {{name}}" data-i18n-param-name="${escapeHTML(username)}">Welcome ${escapeHTML(username)}</h2>` : `<h2 data-i18n="Welcome">Welcome</h2>`}
     </section>
@@ -167,7 +167,8 @@ function renderDashboard(container, selectedYear = overviewMonthFilter ? Number(
       </div>
     </div></div>
     ${overviewMonthFilter && view==="chart" ? `<div class="panel"><div class="panel-header"><h2 data-i18n="Invoices">Invoices</h2><button type="button" class="btn btn-secondary btn-sm" data-view-month-invoices data-i18n="View invoices">View invoices</button></div><div class="panel-body">${monthInvoices(overviewMonthFilter)}</div></div>` : ""}
-    <div class="panel"><div class="panel-header"><h2 data-i18n="Annual archives">Annual archives</h2></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Year">Year</th><th class="text-right" data-i18n="Sales">Sales</th><th class="text-right" data-i18n="Estimated profit">Estimated profit</th><th data-i18n="Archived on">Archived on</th><th class="text-right" data-i18n="Actions">Actions</th></tr></thead><tbody>${annualRows||`<tr><td colspan="5" class="empty" data-i18n="No annual archives yet">No annual archives yet</td></tr>`}</tbody></table></div></div></div>`;
+    <div class="panel"><div class="panel-header"><h2 data-i18n="Annual archives">Annual archives</h2></div><div class="panel-body"><div class="table-wrap"><table><thead><tr><th data-i18n="Year">Year</th><th class="text-right" data-i18n="Sales">Sales</th><th class="text-right" data-i18n="Estimated profit">Estimated profit</th><th data-i18n="Archived on">Archived on</th><th class="text-right" data-i18n="Actions">Actions</th></tr></thead><tbody>${annualRows||`<tr><td colspan="5" class="empty" data-i18n="No annual archives yet">No annual archives yet</td></tr>`}</tbody></table></div></div></div>
+    </div>`;
   container.querySelectorAll("[data-dashboard-detail]").forEach((button)=>{
     button.addEventListener("click",()=>dashboardDetail(button.dataset.dashboardDetail));
   });
