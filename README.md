@@ -86,7 +86,8 @@ On mobile screens, the header shows the Trovox brand beside the menu button. Use
 menu button to toggle the sidebar. Select a page,
 tap outside the menu, or press Escape to close it.
 Mobile screens use moderately compact spacing across dashboards, forms, and reports while
-retaining readable text and touch-friendly controls.
+retaining readable text and touch-friendly controls. The dashboard uses smaller cards and
+charts to show more information on phones.
 
 ## Languages
 
